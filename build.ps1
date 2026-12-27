@@ -19,7 +19,15 @@ try {
     & $compiler @flags /target:winexe /out:NightLab.exe @sources
     if ($LASTEXITCODE) { throw 'NightLab compilation failed' }
     Get-Item -LiteralPath NightLab.exe | Select-Object FullName,Length
-    if ($Test) { & ../src/test-chat.ps1 }
+    if ($Test) {
+        & ../src/test-chat.ps1
+        & ../tests/activity.ps1
+        & ../tests/watch.ps1
+        & $compiler @flags /target:exe /main:NightLab.Lab /out:HubSpec.exe @sources (Join-Path $PSScriptRoot 'tests/HubSpec.cs')
+        if ($LASTEXITCODE) { throw 'Hub tests failed to compile' }
+        & ./HubSpec.exe
+        if ($LASTEXITCODE) { throw 'Hub tests failed' }
+    }
     if ($Preview) {
         $proc = Start-Process -FilePath "$bin\NightLab.exe" -WorkingDirectory $bin -ArgumentList '--preview' -WindowStyle Hidden -Wait -PassThru
         if ($proc.ExitCode -ne 0) { throw 'Preview failed. See bin/test-error.txt.' }

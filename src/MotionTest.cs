@@ -103,7 +103,7 @@ namespace NightLab{
                 if(args.Length==2)lab.ClientSize=new Size(int.Parse(args[0]),int.Parse(args[1]));
                 lab.pulse=new Pulse{CatalogOk=true,CodexOk=true};
                 long ts=DateTimeOffset.Now.ToUnixTimeSeconds();
-                for(int i=0;i<5;i++)lab.pulse.Add(new Job{Key="a"+i,Root="a"+i,Title="示例任务 "+i,Gpt=i>2,Start=ts-100});
+                for(int i=0;i<5;i++)lab.pulse.Add(new Job{Key="a"+i,Root="a"+i,Title="示例任务 "+i,Gpt=i>2,State=new[]{"executing","reading","waiting","",""}[i],Start=ts-100});
                 lab.pulse.Add(new Job{Key="d",Root="a2",Agent="Lyra",Title="示例任务 2",Depth=1,Start=ts-65});
                 lab.wings=new Wings(new List<ProcInfo>());
                 lab.wings.Groups[0].Add(new ProcInfo{Id=8,Name="App.exe",MiB=80});

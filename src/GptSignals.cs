@@ -33,7 +33,7 @@ namespace NightLab {
             public long Creation, Position, Length, Write;
         }
         struct Signal {
-            public string Id;
+            public string Id, Outcome;
             public bool Active;
             public long Stamp, First, End;
         }
@@ -117,6 +117,7 @@ namespace NightLab {
             long stamp = Ms(time);
             if (stamp <= now - Lifetime || stamp > now + 2000) return;
             int id = -1, state = -1, asyncState = -1;
+            string outcome="ended";
             if (b[end - 1] == 13) --end;
             for (int p = prefix + header.Length; p < end;) {
                 int q = Array.IndexOf(b, (byte)32, p, end - p);
@@ -140,7 +141,12 @@ namespace NightLab {
                              Value(b, v, q, "completed") || Value(b, v, q, "failed") ||
                              Value(b, v, q, "stopped") || Value(b, v, q, "cancelled") ||
                              Value(b, v, q, "canceled") || Value(b, v, q, "interrupted") ||
-                             Value(b, v, q, "finished") || Value(b, v, q, "ended")) state = 0;
+                             Value(b, v, q, "finished") || Value(b, v, q, "ended")) {
+                        state = 0;
+                        if(Value(b,v,q,"error")||Value(b,v,q,"failed")) outcome="failed";
+                        else if(Value(b,v,q,"completed")||Value(b,v,q,"finished")) outcome="completed";
+                        else if(!Value(b,v,q,"idle")&&!Value(b,v,q,"ended")) outcome="stopped";
+                    }
                     else return;
                 }
                 p = q + 1;
@@ -150,7 +156,7 @@ namespace NightLab {
             Guid key;
             if (id < 0 || state < 0 || !Guid.TryParseExact(Encoding.ASCII.GetString(b, id, 36), "D", out key)
                 || key == Guid.Empty) return;
-            events.Add(new Signal { Id = key.ToString("D"), Stamp = stamp, Active = state == 1 });
+            events.Add(new Signal { Id = key.ToString("D"), Stamp = stamp, Active = state == 1, Outcome=outcome });
         }
 
         void Tail(string path, Cursor c, long now, List<Signal> events) {
@@ -214,6 +220,15 @@ namespace NightLab {
                 if (!states.TryGetValue(key.ToLowerInvariant(), out current)) return 0;
                 long now = Ms(DateTime.UtcNow);
                 return current.End > now - CatalogLifetime && current.End <= now + 2000 ? current.End / 1000 : 0;
+            }
+        }
+
+        internal void CopyEnds(Pulse destination) {
+            lock(cursors) {
+                foreach(var pair in states)if(!pair.Value.Active) {
+                    string k="gpt/"+pair.Key;
+                    destination.Ends[k]=new Job { Key=k, Root=k, Gpt=true, End=pair.Value.Stamp/1000, State=pair.Value.Outcome };
+                }
             }
         }
 

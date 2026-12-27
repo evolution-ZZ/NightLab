@@ -11,10 +11,13 @@ namespace NightLab {
         public int Id;
         public string Name;
         public double MiB;
+        // A single cutoff for the picker. Reject a PID reused while the dialog was open.
+        internal long SnapshotAt;
 
         // The caller owns the refresh cadence. Do not refresh individual processes.
         public static List<ProcInfo> ListAll() {
             var result = new List<ProcInfo>();
+            long cutoff = DateTime.UtcNow.ToFileTimeUtc();
             Process[] snapshot;
             try { snapshot = Process.GetProcesses(); }
             catch (Win32Exception) { return result; }
@@ -27,7 +30,7 @@ namespace NightLab {
                         string name = process.ProcessName;
                         if (String.IsNullOrWhiteSpace(name)) continue;
                         if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && name!="Registry" && name!="Memory Compression" && name!="Secure System") name += ".exe";
-                        result.Add(new ProcInfo { Id = id, Name = name, MiB = process.WorkingSet64 / 1048576.0 });
+                        result.Add(new ProcInfo { Id = id, Name = name, MiB = process.WorkingSet64 / 1048576.0, SnapshotAt = cutoff });
                     } catch (InvalidOperationException) { }
                       catch (Win32Exception) { }
                       catch (NotSupportedException) { }
@@ -86,7 +89,7 @@ namespace NightLab {
                 MinimizeBox = MaximizeBox = ShowInTaskbar = ShowIcon = false;
                 StartPosition = FormStartPosition.CenterParent;
                 AddLabel(String.IsNullOrWhiteSpace(task) ? "主任务" : task, 14, 27, title, Ink);
-                AddLabel(previous == null ? "仅显示所选进程的名称和内存占用，不会控制进程。" :
+                AddLabel(previous == null ? "跟踪 CPU、内存和进程 I/O。对话结束后继续观察。" :
                     "当前关联    " + previous, 43, 23, ui, Muted);
 
                 var field = new Panel { BackColor = Tile, Bounds = new Rectangle(20, 78, 476, 36) };

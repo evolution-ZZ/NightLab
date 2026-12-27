@@ -15,7 +15,7 @@ namespace NightLab {
                     Box(g,Deep,457,4,468,47);
                     TechBox(g,475,12,116,32,0x271E40,Violet);
                     TextAt(g,"模拟演示",475,28,116,14,0xDECCFF,false,true,1);
-                    TextAt(g,"示例任务与子代理",608,28,207,13,Muted);
+                    TextAt(g,"3.0   /   任务与进程",608,28,207,13,Muted);
                 }
                 bmp.Save(path,ImageFormat.Png);
             }
@@ -68,7 +68,10 @@ namespace NightLab {
             string[] titles={"渲染星图","校验采样脚本","导出轨迹动画","检索光谱文献","整理实验笔记"};
             for(int i=0;i<titles.Length;i++)pulse.Add(new Job{Key="s"+i,Root="s"+i,Title=titles[i],Start=ts-1762+i*311,Gpt=i>=3,Work=i==3});
             for(int i=0;i<3;i++)pulse.Add(new Job{Key="d"+i,Root="s"+i,Title=titles[i],Agent=new[]{"Lyra","Vega","Orion"}[i],Depth=1,Start=ts-123});
+            pulse.Jobs[0].State="executing";pulse.Jobs[2].State="reading";pulse.Jobs[4].State="waiting";
+            pulse.Jobs[4].WaitKind="approval";
             agentIndex=0;agentChanged=Now;Assign();
+            DemoHub();
             traffic=new Traffic(new Random(462));
             traffic.Update(.47,true,true);
             clockOffset=time.Elapsed.TotalSeconds-3.46;

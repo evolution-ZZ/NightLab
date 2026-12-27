@@ -55,7 +55,7 @@ namespace NightLab {
                 int x=main-160,y=top+25;
                 TechBox(g,x,y,132,33,0x081029,0x48527D,7,210);
                 Slashes(g,x+12,y+11,3,Pink,11);
-                TextAt(g,showcase?TimeSpan.FromSeconds(81000+t).ToString(@"hh\:mm\:ss"):DateTime.Now.ToString("HH:mm:ss"),x+40,y+18,90,17,Ink,true,true);
+                TextAt(g,showcase?TimeSpan.FromSeconds(81879+t).ToString(@"hh\:mm\:ss"):DateTime.Now.ToString("HH:mm:ss"),x+40,y+18,90,17,Ink,true,true);
             }
             g.Restore(state);
         }

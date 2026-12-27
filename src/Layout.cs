@@ -57,6 +57,7 @@ namespace NightLab {
             rail=(w>=1110&&height>=401||w>=965&&height>=438&&w>height*2.13)?Math.Min(352,Math.Max(266,(int)(w*.221))):0;
             main=w-rail;
             hot.Clear();
+            if(hub>0)return;
             // Leave the top-right corner free for the desktop performance overlay in borderless mode.
             int x=w-14-(fullscreen&&w>=1200?Math.Min(w-982,(int)Math.Ceiling(455/scale)):0);
             int[] widths={0,107,90,compact?62:88,39};
@@ -66,11 +67,11 @@ namespace NightLab {
             }
             if(Pages>1)hot[5]=new Rectangle(Math.Min(x-82,302+(w>=1020?166:0)),top/2-16,82,32);
             for(int n=0;n<6;n++)if(seats[n]!=null){
-                if(!panorama){
+                if(!panorama&&!Logbook.Finished(seats[n])){
                     int center=main*(104+n*112)/768,wide=main*110/768;
                     hot[10+n]=new Rectangle(center-wide/2,top+height*3/4-TagHeight()-6,wide,height/4+TagHeight()+6);
                 }
-                if(rail>0)hot[20+n]=new Rectangle(main+10,top+44+n*RowHeight(),rail-20,RowHeight()-2);
+                if(rail>0&&!Logbook.Finished(seats[n]))hot[20+n]=new Rectangle(main+10,top+44+n*RowHeight(),rail-20,RowHeight()-2);
             }
             hot[6]=new Rectangle(0,top,main,height);
             hot[96]=new Rectangle((w>=1020?166:0)+102,5,178,top-10);
@@ -119,11 +120,11 @@ namespace NightLab {
             if(j!=null){
                 if(privateMode)return "已隐藏名称";
                 var p=Linked(j);
-                return Kind(j)+" · "+j.Title+(j.Gpt?(j.FromSidebar?"\n侧栏正在处理":"\n本机同步")+" · ~ 为观测时长":"")+
+                return Kind(j)+" · "+j.Title+"\n"+PhaseText(j)+UsageTip(j)+(j.Gpt?(j.FromSidebar?"\n侧栏正在处理":"\n本机同步")+" · ~ 为观测时长":"")+
                     (p==null?"\n单击手动关联 Windows 进程":"\n"+p.ToString()+"\n单击更改或解除关联");
             }
             switch(id){
-                case 1:return "复制到 Codex 设置 → 外观 → 深色主题 → 导入";
+                case 1:return "通知中心 N   ·   进程观察 P   ·   时间轴 T   ·   用量 U\n"+book.Waiting.Count+" 个待处理，"+book.Unread+" 条未读。右上角菜单可复制主题码。";
                 case 2:return "仅切换场景动画，系统数据继续刷新";
                 case 3:return "F11 切换全屏，Esc 返回";
                 case 4:return "更多设置";
@@ -148,7 +149,7 @@ namespace NightLab {
             if(left>0){Logo(g,18,y);Line(g,Edge,1,166,y-13,166,y+13);}
             var shift=g.Save(); g.TranslateTransform(left,0);
             int c=pulse==null?Muted:pulse.Total>0?Jade:Blue;
-            bool finish=Now-echo<4 && !paused;
+            bool finish=Now-echo<4 && !paused&&pulse!=null&&pulse.Total==0;
             int pulseRad=(int)(4+Math.Sin(Now*3)*2);
             using(var pen=new Pen(Fade(c,85),1))g.DrawEllipse(pen,17-pulseRad,y-4-pulseRad,8+pulseRad*2,8+pulseRad*2);
             Dot(g,c,17,y-4,8);
@@ -181,8 +182,8 @@ namespace NightLab {
                 if(i==4){
                     for(int z=0;z<3;z++)Dot(g,Ink,b.X+10+8*z,y-2,4);
                 }else{
-                    string s=i==1?(time.Elapsed.TotalSeconds<toastUntil?copyNote:"复制主题码"):i==2?(paused?"继续动效":"暂停动效"):i==3?(fullscreen?"退出全屏":w>=900?"全屏  F11":"全屏"):(page+1)+" / "+Pages+"  ›";
-                    TextAt(g,s,b.X,y,b.Width,13,i==1?Jade:Ink,false,i==1,1);
+                    string s=i==1?(time.Elapsed.TotalSeconds<toastUntil?copyNote:book.Waiting.Count>0?(book.Unread>0?"待办 "+book.Waiting.Count+" · 新 "+book.Unread:"待处理  "+book.Waiting.Count):book.Unread>0?"通知  "+book.Unread:"通知中心  N"):i==2?(paused?"继续动效":"暂停动效"):i==3?(fullscreen?"退出全屏":w>=900?"全屏  F11":"全屏"):(page+1)+" / "+Pages+"  ›";
+                    TextAt(g,s,b.X,y,b.Width,13,i==1?(book.Waiting.Count>0?Amber:Jade):Ink,false,i==1,1);
                 }
             }
             Line(g,0x334F7C,1,0,top-1,w,top-1);
@@ -253,18 +254,17 @@ namespace NightLab {
                 else Dot(g,color,x+5,y+th/2-2,5);
                 int tx=x+labelw+1,room=tw-labelw-6;
                 string cap=Caption(job,i);
-                bool split=th>=40&&g.MeasureString(cap,Face(txt,false,true),1000,StringFormat.GenericTypographic).Width>room;
+                bool split=th>=40;
                 if(split){
-                    int lo=1,hi=cap.Length;
-                    while(lo<hi){
-                        int cut=(lo+hi+1)/2;
-                        if(g.MeasureString(cap.Substring(0,cut),Face(txt,false,true),1000,StringFormat.GenericTypographic).Width>room-3)hi=cut-1;
-                        else lo=cut;
-                    }
-                    if(lo>1&&char.IsHighSurrogate(cap[lo-1]))lo--;
-                    TextAt(g,cap.Substring(0,lo),tx,y+th/2-9,room,txt,Ink,false,true);
-                    TextAt(g,cap.Substring(lo).TrimStart(),tx,y+th/2+9,room,txt,Ink,false,true);
-                }else TextAt(g,cap,tx,y+th/2,room,txt,over?0xECF3EF:Ink,false,true);
+                    TextAt(g,cap,tx,y+th/2-9,room,txt,Ink,false,true);
+                    TextAt(g,PhaseText(job),tx,y+th/2+9,room,11,PhaseColor(Logbook.Phase(job),color),false,true);
+                }else if(tw<118){
+                    TextAt(g,cap,tx,y+th/2,room,txt,Ink,false,true);
+                    Dot(g,PhaseColor(Logbook.Phase(job),color),x+tw-10,y+4,5);
+                }else{
+                    TextAt(g,cap,tx,y+th/2,room-45,txt,Ink,false,true);
+                    TextAt(g,PhaseText(job),tx+room-44,y+th/2,44,11,PhaseColor(Logbook.Phase(job),color),false,true,2);
+                }
                 LitLine(g,color,1,center,y+th,center,y+th+6); Dot(g,color,center-2,y+th+5,4);
             }
         }
@@ -295,10 +295,10 @@ namespace NightLab {
                 }
                 var proc=Linked(j);
                 TextAt(g,JobName(j,i),x+39,mid-9,area-39,rh>45?14:13,Ink,false,true);
-                string detail=Kind(j)+(j.FromSidebar?" · 侧栏":"");
+                string detail=Kind(j)+" · "+PhaseText(j);
                 if(proc!=null)detail=(j.Gpt?"GPT":"Codex")+" · "+proc.Name+" · "+proc.Id;
-                TextAt(g,detail,x+39,mid+10,area-111,12,col);
-                TextAt(g,(j.Gpt?"~":"")+Duration(j),x+area-68,mid+10,68,13,Muted,true,false,2);
+                TextAt(g,detail,x+39,mid+10,area-111,12,PhaseColor(Logbook.Phase(j),col));
+                TextAt(g,Logbook.Finished(j)?"":(j.Gpt?"~":"")+Duration(j),x+area-68,mid+10,68,13,Muted,true,false,2);
             }
             int sy=top+44+rh*6+9;
             Workload(g,x,sy,area,GroupHeight());
@@ -450,6 +450,7 @@ namespace NightLab {
             if(!motion){LayoutView(width,total,density);updateNames=true;}
             g.ScaleTransform(scale,scale);
             g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+            if(hub>0){HubView(g);return;}
             if(motion){City(g,buffered);return;}
             if(g.IsVisible(new Rectangle(0,top,main,height)))City(g,buffered);
             if(g.IsVisible(new Rectangle(0,0,w,top)))Header(g);
@@ -458,7 +459,7 @@ namespace NightLab {
         }
         protected override void OnPaint(PaintEventArgs e){
             if(ClientSize.Width<=0||ClientSize.Height<=0||WindowState==FormWindowState.Minimized)return;
-            bool motion=e.ClipRectangle.Y==(int)Math.Ceiling(top*scale)&&e.ClipRectangle.X==0&&
+            bool motion=hub==0&&e.ClipRectangle.Y==(int)Math.Ceiling(top*scale)&&e.ClipRectangle.X==0&&
                 e.ClipRectangle.Width==(int)(main*scale)&&e.ClipRectangle.Bottom==(int)((top+height)*scale);
             Render(e.Graphics,ClientSize.Width,ClientSize.Height,dpi,motion,true);
             if(frameSample!=null)frameSample();

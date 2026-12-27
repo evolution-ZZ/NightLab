@@ -1,5 +1,7 @@
 /bin/
 /src/chat-spec-*/
+/tests/activity-*/
+/tests/watch-spec-*/
 *.user
 *.suo
 *.log

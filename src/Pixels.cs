@@ -12,7 +12,7 @@ namespace NightLab {
         bool Obscured(){
             long stamp=time.ElapsedMilliseconds;
             if(stamp<probeAt)return hiddenBehind;
-            probeAt=stamp+350;
+            probeAt=stamp+(hiddenBehind?175:350);
             var area=RectangleToScreen(ClientRectangle);
             int right=area.Width-14,bottom=area.Height-14;
             for(int y=7;y<=bottom+7;y+=Math.Max(1,bottom/3))

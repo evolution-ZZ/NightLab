@@ -197,30 +197,97 @@ namespace NightLab {
         void Stamp(Bitmap sprite,float x,float y){
             g.DrawImage(sprite,new RectangleF(x,y,sprite.Width,sprite.Height));
         }
-        void Animate(int x,int i,double t){
+        // State is supplied by the task reader. The clock moves the pose, never
+        // chooses one. Each screen reuses the same brush and a tiny pixel grid.
+        void Animate(int x,int i,double t,string state){
             int id=roles[i]-1;
             bool gpt=id==1;
             int y=310+(i%2)*4,key=gpt?0xFFBF54:0x44E8FF;
             int motion=(int)(t*5+i*3)%6;
-            for(int k=0;k<6;k++) {
-                int start=x-37+(k%3)*3,end=3+((i*11+k*7+motion*3)%12);
-                Rect(k%2==0?key:gpt?0xFF8769:0xAB8DFF,start,y+9+k*4,end,2);
-                Rect(k%2==1?0x52ABC3:0x4391E0,start+end+2,y+9+k*4,4+k%3,2);
+            float sway=(float)Math.Sin(t*2.6+i);
+            float by=326+sway,cx=x+6,reach=18,left=31,right=31;
+            int sx=x-37,sy=y+9;
+            switch(state){
+                case "thinking":
+                    // Head cocked towards one raised hand; a three-dot thought.
+                    cx+=2*sway;by-=2;right=16+sway;
+                    for(int k=0;k<3;k++){
+                        int hop=(int)(3*Math.Sin(t*4+i-k*1.5));
+                        Rect(hop>0?0xFFFFFF:key,sx+2+8*k,sy+10-hop,5,5);
+                    }
+                    break;
+                case "reading":
+                    // Lean in and track the highlighted line, hands off the keys.
+                    int row=(int)(t*2+i)%6;
+                    by=324+row*.7f;cx-=2+sway;left=right=33;
+                    R(key,65,sx-1,sy+4*row-1,23,4);
+                    for(int k=0;k<6;k++)
+                        Rect(k==row?0xFFFFFF:key,sx,sy+4*k,10+(k*7)%11,2);
+                    break;
+                case "writing":
+                    // Alternating key strokes and a moving insertion cursor.
+                    float tap=(float)(3*Math.Sin(t*14+i));
+                    left-=tap;right+=tap;
+                    for(int k=0;k<4;k++)Rect(k%2==0?key:0xCE92FF,sx+k%2*4,sy+k*4,9+(k*7)%10,2);
+                    int typed=3+motion*3;
+                    Rect(key,sx,sy+17,typed,2);Rect(0xFFFFFF,sx+typed+1,sy+16,2,5);
+                    break;
+                case "executing":
+                    // Tend the auxiliary console while the terminal pulses.
+                    cx+=2;right=24+3*sway;reach=21;
+                    for(int k=0;k<7;k++){
+                        int h=3+(int)(8*(1+Math.Sin(t*4+i-k*.9)));
+                        Rect(k<4?key:0xCE92FF,sx+k*4,sy+22-h,3,h);
+                    }
+                    Rect(key,x+32,y+21+motion*3,10,2);
+                    break;
+                case "waiting":
+                    // Raise a hand. Shape, not just hue, distinguishes attention.
+                    by-=1;right=8+2*sway;reach=22;
+                    const int amber=0xFFBE56;
+                    Rect(amber,sx+6,sy+1,12,4);Rect(amber,sx+3,sy+4,4,5);
+                    Rect(amber,sx+15,sy+4,5,6);Rect(amber,sx+10,sy+9,8,4);
+                    Rect(amber,sx+10,sy+12,4,3);Rect(amber,sx+10,sy+18,4,4);
+                    break;
+                case "failed":
+                    by+=4;cx+=sway*2;left=right=29;
+                    Rect(0xFF657D,sx+10,sy+1,5,13);Rect(0xFF657D,sx+10,sy+17,5,5);
+                    break;
+                case "completed":
+                    by-=3;left=right=16+sway*3;reach=22;
+                    for(int k=0;k<10;k++)
+                        Rect(0x5EFAC7,sx+2*k,sy+10+(k<3?k:6-k)*2,4,5);
+                    break;
+                case "ended":
+                case "stopped":
+                    by=329;left=right=31;
+                    Rect(0xABB9D9,sx+5,sy+3,5,17);Rect(0xABB9D9,sx+14,sy+3,5,17);
+                    break;
+                default:
+                    // Generic activity, including GPT signals without tool detail.
+                    for(int k=0;k<6;k++) {
+                        int start=x-37+(k%3)*3,end=3+((i*11+k*7+motion*3)%12);
+                        Rect(k%2==0?key:gpt?0xFF8769:0xAB8DFF,start,y+9+k*4,end,2);
+                        Rect(k%2==1?0x52ABC3:0x4391E0,start+end+2,y+9+k*4,4+k%3,2);
+                    }
+                    for(int k=0;k<7;k++){
+                        int bar=2+(int)((Math.Sin(t*2.8-k*.7+i)+1)*7);
+                        Rect(k<4?key:0xCE92FF,x-8+k*3,y+29-bar,2,bar);
+                    }
+                    for(int k=0;k<5;k++)if((k+motion)%3==1)Rect(0xFF619E,x+32,y+21+k*3,6+(k%3)*2,1);
+                    Rect(key,x-17+motion*3,358,5,1);
+                    by=326+(float)(Math.Sin(t*3.4+i)*1.6);
+                    cx=x+6+(float)(Math.Sin(t*1.3+i)*1.8);
+                    for(int arm=0;arm<2;arm++){
+                        int d=arm==0?-1:1;
+                        float lift=(float)(Math.Sin(t*10+d*1.8+i)*2);
+                        if(arm==0)left+=lift;else right+=lift;
+                    }
+                    break;
             }
-            for(int k=0;k<7;k++){
-                int bar=2+(int)((Math.Sin(t*2.8-k*.7+i)+1)*7);
-                Rect(k<4?key:0xCE92FF,x-8+k*3,y+29-bar,2,bar);
-            }
-            for(int k=0;k<5;k++)if((k+motion)%3==1)Rect(0xFF619E,x+32,y+21+k*3,6+(k%3)*2,1);
-            Rect(key,x-17+motion*3,358,5,1);
-            float by=326+(float)(Math.Sin(t*3.4+i)*1.6);
-            float cx=x+6+(float)(Math.Sin(t*1.3+i)*1.8);
             Stamp(heads[id],cx-23,by-10);
-            for(int arm=0;arm<2;arm++){
-                int d=arm==0?-1:1;
-                float hand=by+31+(float)(Math.Sin(t*10+d*1.8+i)*2);
-                Stamp(hands[2*id+arm],cx+18*d-6,hand-2);
-            }
+            Stamp(hands[2*id],cx-reach-6,by+left-2);
+            Stamp(hands[2*id+1],cx+reach-6,by+right-2);
             Stamp(chairs[id],cx-23,364);
         }
         void RebuildDeck(){
@@ -253,7 +320,7 @@ namespace NightLab {
             g.DrawImageUnscaled(deck,0,300);
             if(total>0){
                 g.PixelOffsetMode=PixelOffsetMode.Half;
-                for(int i=0;i<6;i++)if(roles[i]!=0)Animate(104+112*i,i,t);
+                for(int i=0;i<6;i++)if(roles[i]!=0)Animate(104+112*i,i,t,seats[i].State);
                 g.PixelOffsetMode=PixelOffsetMode.Default;
                 Rect(0x111B21,0,394,768,6);Rect(0x142043,0,393,768,2);
             }

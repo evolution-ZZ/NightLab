@@ -5,6 +5,7 @@ using System.Text;
 
 namespace NightLab {
     public sealed partial class Pulse {
+        internal readonly Dictionary<string,Job> Ends=new Dictionary<string,Job>();
         internal void Add(Job job) {
             if(job.Sub) { Agents.Add(job); return; }
             if(job.Gpt) {
@@ -87,6 +88,7 @@ namespace NightLab {
             }
             try {
                 var active=signals.Poll();
+                signals.CopyEnds(p);
                 long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 var rows=Pulse.ReadChat(Path.Combine(Pulse.Home,"sqlite","codex.db"),active,signals,now);
                 var next=new Dictionary<string,long>();

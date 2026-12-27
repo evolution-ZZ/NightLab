@@ -11,7 +11,7 @@ using System.Drawing;
 using Timer=System.Windows.Forms.Timer;
 [assembly: AssemblyTitle("夜航实验室")]
 [assembly: AssemblyDescription("Codex 与 ChatGPT 本机任务与系统监视器")]
-[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: AssemblyVersion("3.0.0.0")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 namespace NightLab {
     sealed partial class Lab : Form {
@@ -24,6 +24,15 @@ namespace NightLab {
         readonly Hardware hardware=new Hardware();
         readonly Conversations chats=new Conversations();
         readonly object hwLock=new object();
+        readonly Logbook book=new Logbook();
+        readonly ActivityReader activity=new ActivityReader();
+        readonly WatchPool watches=new WatchPool();
+        List<WatchRow> tracking=new List<WatchRow>();
+        int watchEpoch;
+        int hub,offset;
+        long focusAt,hubNow;
+        bool hasLiveWatch;
+        readonly Dictionary<string,Job> goodbyes=new Dictionary<string,Job>();
         readonly Dictionary<string,ProcInfo> links=new Dictionary<string,ProcInfo>();
         List<ProcInfo> processes=new List<ProcInfo>();
         readonly List<Metrics> history=new List<Metrics>();
@@ -37,7 +46,7 @@ namespace NightLab {
         int Pages{get{return pulse==null?1:Math.Max(1,(pulse.Jobs.Count+5)/6);}}
         string copyNote="",pendingKey=null;
         double clockOffset,pausedAt,echo=-100,toastUntil;
-        bool paused,panorama,latestFailed,fullscreen,privateMode,oldMax,foreground,started,suspended;
+        bool paused,panorama,latestFailed,fullscreen,privateMode,oldMax,foreground,started,suspended,slowProbe;
         volatile bool shuttingDown;
         double Now {get{return paused?pausedAt:time.Elapsed.TotalSeconds-clockOffset;}}
         long seconds;
@@ -83,6 +92,14 @@ namespace NightLab {
                 if(feed!=null)feed.Enable(listen&&!suspended);
                 CombineSeats();
             });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("通知中心     N",null,delegate{ShowHub(1);});
+            menu.Items.Add("进程观察     P",null,delegate{ShowHub(2);});
+            menu.Items.Add("时间轴         T",null,delegate{ShowHub(3);});
+            menu.Items.Add("用量             U",null,delegate{ShowHub(4);});
+            menu.Items.Add("复制主题码",null,delegate{
+                try{Clipboard.SetText(Observatory.Text("theme"));Note("主题码已复制");}catch{Note("复制失败");}
+            });
             menu.Items.Add("打开程序所在目录",null,delegate{try{Process.Start(new ProcessStartInfo(AppDomain.CurrentDomain.BaseDirectory){UseShellExecute=true});}catch{}});
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出夜航实验室",null,delegate{Close();});
@@ -107,8 +124,16 @@ namespace NightLab {
         }
         void Present(){
             try{
-                if(shuttingDown||!Visible||suspended||paused||WindowState==FormWindowState.Minimized)return;
-                if(!foreground&&Obscured())return;
+                if(shuttingDown||hub>0||!Visible||suspended||paused||WindowState==FormWindowState.Minimized)return;
+                if(!foreground){
+                    bool covered=Obscured();
+                    if(covered!=slowProbe){
+                        slowProbe=covered;
+                        frames.Set(covered?5:30);
+                        if(!covered)Invalidate();
+                    }
+                    if(covered)return;
+                }
                 long sec=time.ElapsedMilliseconds/1000;
                 if(sec!=seconds||main<1||height<1){
                     seconds=sec;Invalidate(new Rectangle(0,0,ClientSize.Width,(int)((top+height)*scale)));
@@ -122,18 +147,20 @@ namespace NightLab {
         void RefreshTimers(){
             if(!started||shuttingDown)return;
             if(!Visible||WindowState==FormWindowState.Minimized){
-                suspended=true;frames.Set(0);sample.Stop();feed.Enable(false);live=null;return;
+                suspended=true;frames.Set(0);feed.Enable(false);live=null;
+                if(hasLiveWatch){sample.Interval=6000;sample.Start();}else sample.Stop();
+                return;
             }
-            if(!sample.Enabled){
+            if(!sample.Enabled||suspended){
                 if(suspended)history.Clear();
-                suspended=false;passes=0;feed.Enable(listen);Poll();sample.Start();
+                suspended=false;passes=0;sample.Interval=2000;feed.Enable(listen);Poll();sample.Start();
             }
-            if(foreground)probeAt=0;
-            frames.Set(paused?0:foreground?60:30);
+            if(foreground){probeAt=0;slowProbe=false;}
+            frames.Set(paused||hub>0?0:foreground?60:slowProbe?5:30);
         }
         protected override void Dispose(bool disposing){
             if(disposing){
-                shuttingDown=true;if(feed!=null)feed.Dispose();if(frames!=null)frames.Dispose();sample.Dispose();tip.Dispose();if(menu!=null)menu.Dispose();art.Dispose();
+                shuttingDown=true;if(feed!=null)feed.Dispose();if(frames!=null)frames.Dispose();sample.Dispose();watches.Dispose();tip.Dispose();if(menu!=null)menu.Dispose();art.Dispose();
                 lock(hwLock)hardware.Dispose();
                 if(nameplates!=null)nameplates.Dispose();
                 foreach(var f in fonts.Values)f.Dispose();fonts.Clear();
@@ -147,28 +174,58 @@ namespace NightLab {
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){e.TextColor=C(Ink);base.OnRenderItemText(e);}
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){using(var p=new Pen(C(Edge)))e.Graphics.DrawRectangle(p,0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1);}
         }
+        void Note(string label){copyNote=label;toastUntil=time.Elapsed.TotalSeconds+2.5;Invalidate();}
         void CombineSeats(){
-            pulse=LiveSeats.Combine(basePulse,listen&&feed!=null&&feed.Fresh?live:null);
+            LiveSeats side=listen&&feed!=null&&feed.Fresh?live:null;
+            pulse=LiveSeats.Combine(basePulse,side);
+            long now=Logbook.Clock;
+            book.Tasks(pulse,basePulse,side,now);
+            goodbyes.Clear();
+            foreach(var e in book.Notices){
+                if(now-e.At>5)break;
+                if(!e.Task.Sub&&Logbook.Finished(e.Task)&&!goodbyes.ContainsKey(e.Task.Key))
+                    goodbyes.Add(e.Task.Key,e.Task);
+            }
             latestFailed=pulse==null;Assign();
         }
         void Assign(){
             page=Math.Max(0,Math.Min(Pages-1,page));
             Array.Clear(seats,0,seats.Length);
             if(pulse!=null)for(int j=0;j<6&&page*6+j<pulse.Jobs.Count;j++)seats[j]=pulse.Jobs[page*6+j];
-            if(hover==7||hover>=10&&hover<26||hover==8||hover==96)tip.SetToolTip(this,Hint(hover));
+            if(pulse!=null&&page==Pages-1){
+                int i=pulse.Jobs.Count-page*6;
+                foreach(var pair in goodbyes){
+                    if(i>=seats.Length)break;
+                    if(!pulse.Jobs.Exists(j=>j.Key==pair.Key))seats[i++]=pair.Value;
+                }
+            }
+            if(hub==0&&(hover==7||hover>=10&&hover<26||hover==8||hover==96||hover==1))tip.SetToolTip(this,Hint(hover));
             RefreshTimers();
             Invalidate();
         }
         void Poll(){
-            if(shuttingDown||suspended||Interlocked.Exchange(ref busy,1)!=0)return;
+            if(shuttingDown||suspended&&!hasLiveWatch||Interlocked.Exchange(ref busy,1)!=0)return;
+            bool watchOnly=suspended,follow=links.Count>0;
+            int generation=watchEpoch;
             bool refreshCodex=passes%2==0||pulse==null;
-            bool scanProcesses=refreshCodex||foreground||loads==null;
+            bool scanProcesses=refreshCodex||foreground&&hub==0||loads==null;
             passes++;
             ThreadPool.QueueUserWorkItem(delegate(object state){
                 try{
+                    List<WatchRow> rows=null;
+                    if(follow)try{rows=watches.Sample();}catch{}
+                    if(watchOnly){
+                        if(rows!=null&&!shuttingDown&&IsHandleCreated)BeginInvoke((Action)delegate{
+                            if(!shuttingDown&&generation==watchEpoch){UpdateWatches(rows);RefreshTimers();Invalidate();}
+                        });
+                        return;
+                    }
                     Metrics m=null;Pulse p=null;List<ProcInfo> procs=null;
+                    List<Job> ends=null;
                     try{lock(hwLock){if(shuttingDown)return;m=hardware.Sample();}}catch{}
+                    long stamp=Logbook.Clock;
                     try{p=chats.Snapshot(refreshCodex);}catch{}
+                    if(refreshCodex&&p!=null&&p.CodexOk)try{ends=activity.Read(p);}catch{}
                     Load[] collected=null;Wings aircraft=null;
                     if(scanProcesses)try{procs=ProcInfo.ListAll();}catch{}
                     if(procs!=null){
@@ -177,31 +234,44 @@ namespace NightLab {
                     }
                     if(shuttingDown||!IsHandleCreated)return;
                     BeginInvoke((Action)delegate{
-                        if(shuttingDown||suspended)return;
+                        if(shuttingDown)return;
+                        if(ends!=null)foreach(Job e in ends)book.Finish(e,Logbook.Clock);
+                        if(rows!=null&&generation==watchEpoch)UpdateWatches(rows);
+                        if(suspended)return;
+                        book.Tick(stamp,m);
                         if(m!=null){stats=m; history.Add(m); if(history.Count>60)history.RemoveAt(0);}
                         if(scanProcesses){loads=collected;wings=aircraft;}
-                        if(procs!=null){
-                            processes=procs;
-                            foreach(var key in new List<string>(links.Keys)){
-                                ProcInfo prev=links[key],match=procs.Find(q=>q.Id==prev.Id&&q.Name==prev.Name);
-                                if(match==null)links.Remove(key);else links[key]=match;
-                            }
-                        }
+                        if(procs!=null)processes=procs;
                         if(p!=null && pulse!=null && pulse.CodexOk && p.Last>pulse.Last&&!paused)echo=Now;
                         basePulse=p;CombineSeats();
                     });
                 }catch(InvalidOperationException){}finally{Interlocked.Exchange(ref busy,0);}
             });
         }
+        void UpdateWatches(List<WatchRow> rows){
+            tracking=rows;
+            hasLiveWatch=rows.Exists(r=>r.State!="exited");
+            foreach(var row in rows)if(row.State=="exited")links.Remove(row.Key);
+            book.Watch(rows,Logbook.Clock);
+        }
+        void Drop(string key){
+            watchEpoch++;watches.Remove(key);links.Remove(key);
+            tracking.RemoveAll(r=>r.Key==key);book.Forget(key,Logbook.Clock);
+            hasLiveWatch=links.Count!=0;
+        }
         ProcInfo Linked(Job j){
             if(privateMode||j==null)return null;
             ProcInfo p;return links.TryGetValue(j.Root,out p)?p:null;
         }
         void Bind(Job job){
-            if(job==null||privateMode)return;
+            if(job==null||privateMode||Logbook.Finished(job))return;
             ProcInfo result;
             if(ProcInfo.Pick(this,job.Title,Linked(job),out result)){
-                if(result==null)links.Remove(job.Root);else links[job.Root]=result;
+                if(result==null)Drop(job.Root);
+                else if(watches.Add(job.Root,job.Title,result)){
+                    watchEpoch++;links[job.Root]=result;
+                    UpdateWatches(watches.Sample());Note("已加入观察");
+                }else MessageBox.Show(this,"进程已退出、访问受限或已满 32 项。原关联保持不变。","未能关联进程");
                 hover=-1;tip.RemoveAll();Invalidate();
             }
         }
@@ -228,6 +298,7 @@ namespace NightLab {
         protected override void OnKeyDown(KeyEventArgs e){
             base.OnKeyDown(e);
             if(!Enabled)return;
+            if(e.Modifiers==Keys.None&&HandleHubKey(e.KeyCode)){e.Handled=true;return;}
             if(e.KeyCode==Keys.F11 || (fullscreen&&e.KeyCode==Keys.Escape)){e.Handled=true;ToggleFull();}
             else if(e.KeyCode==Keys.Space){e.Handled=true;ToggleAnimation();}
             else if(e.KeyCode==Keys.Right||e.KeyCode==Keys.Left){page=(page+(e.KeyCode==Keys.Right?1:Pages-1))%Pages;Assign();}
@@ -235,8 +306,8 @@ namespace NightLab {
         protected override void OnMouseMove(MouseEventArgs e){
             base.OnMouseMove(e);int h=Hit(e.Location);
             if(h==hover)return;hover=h;
-            Cursor=h>=0&&h<90&&h!=8||h>=DiskHit&&stats.Disks.Length>diskSlots?Cursors.Hand:Cursors.Default;
-            string hint=Hint(h);tip.SetToolTip(this,hint);Invalidate();
+            Cursor=(hub>0?h>=0:h>=0&&h<90&&h!=8||h>=DiskHit&&stats.Disks.Length>diskSlots)?Cursors.Hand:Cursors.Default;
+            string hint=hub>0?HubTip(h):Hint(h);tip.SetToolTip(this,hint);Invalidate();
         }
         protected override void OnMouseLeave(EventArgs e){hover=-1;Invalidate();base.OnMouseLeave(e);}
         protected override void OnMouseDown(MouseEventArgs e){
@@ -244,21 +315,21 @@ namespace NightLab {
             if(e.Button==MouseButtons.Right){menu.Show(this,e.Location);return;}
             if(e.Button!=MouseButtons.Left)return;
             down=Hit(e.Location);
+            if(hub>0){pressed=HubToken(down);return;}
             Job j=GetJob(down);pendingKey=j==null?null:j.Key;
         }
         protected override void OnMouseUp(MouseEventArgs e){
             base.OnMouseUp(e);
             if(e.Button!=MouseButtons.Left||Hit(e.Location)!=down)return;
             int id=down;down=-1;
+            if(hub>0){if(pressed==HubToken(id))HubClick(id);return;}
             if(id>=DiskHit&&stats.Disks.Length>diskSlots){
                 diskStart=(diskStart+diskSlots)%stats.Disks.Length;
                 tip.SetToolTip(this,Hint(id));Invalidate();return;
             }
             Job job=GetJob(id);if(job!=null){if(job.Key==pendingKey)Bind(job);return;}
             switch(id){
-                case 1:
-                    try{Clipboard.SetText(Observatory.Text("theme"));copyNote="主题码已复制";}catch{copyNote="复制失败";}
-                    toastUntil=time.Elapsed.TotalSeconds+2.3;break;
+                case 1:ShowHub(1);break;
                 case 2:ToggleAnimation();break;
                 case 3:ToggleFull();break;
                 case 4:menu.Show(this,e.Location);break;

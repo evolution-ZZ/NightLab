@@ -14,7 +14,7 @@ namespace NightLab {
             int seat=pulse.Jobs.FindIndex(j=>j.Root==a.Root);
             string source=seat<0?"":(seat+1).ToString("00")+"  ";
             string name=privateMode?"无人机 "+(index+1).ToString("00"):a.Agent;
-            return name+"   ›   "+source+(privateMode?"主任务":a.Title);
+            return name+" · "+PhaseText(a)+"  ›  "+source+(privateMode?"主任务":a.Title);
         }
         string DockHint() {
             if(pulse==null||!pulse.CodexOk)return "等待本机 Codex 数据";
