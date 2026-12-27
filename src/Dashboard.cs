@@ -12,6 +12,7 @@ using Timer=System.Windows.Forms.Timer;
 [assembly: AssemblyTitle("夜航实验室")]
 [assembly: AssemblyDescription("Codex 与 ChatGPT 本机任务与系统监视器")]
 [assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.1.0")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 namespace NightLab {
     sealed partial class Lab : Form {
@@ -28,7 +29,7 @@ namespace NightLab {
         readonly ActivityReader activity=new ActivityReader();
         readonly WatchPool watches=new WatchPool();
         List<WatchRow> tracking=new List<WatchRow>();
-        int watchEpoch;
+        int watchEpoch,samplingEpoch,workerEpoch;
         int hub,offset;
         long focusAt,hubNow;
         bool hasLiveWatch;
@@ -147,12 +148,15 @@ namespace NightLab {
         void RefreshTimers(){
             if(!started||shuttingDown)return;
             if(!Visible||WindowState==FormWindowState.Minimized){
+                if(!suspended){
+                    samplingEpoch++;
+                    history.Clear();stats=new Metrics();loads=null;
+                }
                 suspended=true;frames.Set(0);feed.Enable(false);live=null;
                 if(hasLiveWatch){sample.Interval=6000;sample.Start();}else sample.Stop();
                 return;
             }
             if(!sample.Enabled||suspended){
-                if(suspended)history.Clear();
                 suspended=false;passes=0;sample.Interval=2000;feed.Enable(listen);Poll();sample.Start();
             }
             if(foreground){probeAt=0;slowProbe=false;}
@@ -206,7 +210,7 @@ namespace NightLab {
         void Poll(){
             if(shuttingDown||suspended&&!hasLiveWatch||Interlocked.Exchange(ref busy,1)!=0)return;
             bool watchOnly=suspended,follow=links.Count>0;
-            int generation=watchEpoch;
+            int generation=watchEpoch,epoch=samplingEpoch;
             bool refreshCodex=passes%2==0||pulse==null;
             bool scanProcesses=refreshCodex||foreground&&hub==0||loads==null;
             passes++;
@@ -222,7 +226,19 @@ namespace NightLab {
                     }
                     Metrics m=null;Pulse p=null;List<ProcInfo> procs=null;
                     List<Job> ends=null;
-                    try{lock(hwLock){if(shuttingDown)return;m=hardware.Sample();}}catch{}
+                    // The serialized worker owns both sets of rate counters. A process
+                    // watch can continue in the background without warming them up.
+                    try{
+                        lock(hwLock){
+                            if(shuttingDown)return;
+                            if(workerEpoch!=epoch){
+                                hardware.ResetRates();
+                                sampler.ResetRates();
+                                workerEpoch=epoch;
+                            }
+                            m=hardware.Sample();
+                        }
+                    }catch{}
                     long stamp=Logbook.Clock;
                     try{p=chats.Snapshot(refreshCodex);}catch{}
                     if(refreshCodex&&p!=null&&p.CodexOk)try{ends=activity.Read(p);}catch{}
@@ -237,7 +253,7 @@ namespace NightLab {
                         if(shuttingDown)return;
                         if(ends!=null)foreach(Job e in ends)book.Finish(e,Logbook.Clock);
                         if(rows!=null&&generation==watchEpoch)UpdateWatches(rows);
-                        if(suspended)return;
+                        if(suspended||epoch!=samplingEpoch)return;
                         book.Tick(stamp,m);
                         if(m!=null){stats=m; history.Add(m); if(history.Count>60)history.RemoveAt(0);}
                         if(scanProcesses){loads=collected;wings=aircraft;}

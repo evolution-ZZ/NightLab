@@ -123,6 +123,11 @@ namespace NightLab {
                 (!j.Gpt&&(j.Start!=old.Task.Start||j.Turn!=old.Task.Turn))){
                 old=Add(j,state,now,false);
                 observed[j.Key]=old;
+            }else if(j.Gpt&&j.Title!=old.Task.Title){
+                // A catalog title can arrive after the first activity signal. Keep
+                // the original timeline event intact when updating the live label.
+                old=new Entry{At=old.At,Task=j,State=state,Detail=old.Detail};
+                observed[j.Key]=old;
             }
             if(state=="waiting"&&roots.Add(j.Root))Waiting.Add(old);
         }

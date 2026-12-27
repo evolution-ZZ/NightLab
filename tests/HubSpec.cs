@@ -17,8 +17,25 @@ namespace NightLab {
             using(var bmp=new Bitmap(width,total))
             using(var g=Graphics.FromImage(bmp))Render(g,width,total,1);
         }
+        static void SyncedTitleChecks(long now){
+            var log=new Logbook();
+            const string key="gpt/title",pending="GPT · 标题同步中",title="Synthetic title";
+            var initial=new Pulse{CatalogOk=true};
+            initial.Add(new Job{Key=key,Root=key,Gpt=true,Title=pending,Start=now});
+            log.Tasks(initial,initial,null,now);
+            var updated=new Pulse{CatalogOk=true};
+            updated.Add(new Job{Key=key,Root=key,Gpt=true,Title=title,Start=now});
+            log.Tasks(updated,updated,null,now+2);
+            Need(log.Events.Count==1&&log.Events[0].Task.Title==pending,"title sync preserves the original event");
+            var end=new Pulse{CatalogOk=true};
+            end.Ends[key]=new Job{State="completed",End=now+4};
+            log.Tasks(end,end,null,now+4);
+            Need(log.Notices.Count==1&&log.Notices[0].Task.Title==title,"receipt uses the synced title");
+            Need(log.Events.Count==2&&log.Events[1].Task.Title==pending,"completion leaves title history intact");
+        }
         void Exercise(){
             long now=Logbook.Clock;
+            SyncedTitleChecks(now);
             basePulse=new Pulse{CodexOk=true,CatalogOk=true};
             for(int i=0;i<9;i++)basePulse.Add(Mock("ex"+i,i==6?"waiting":"running",now-60));
             var child=Mock("sub","waiting",now-12);
@@ -79,10 +96,22 @@ namespace NightLab {
         }
         void SuspendedChecks(){
             // Never show the window, start a conversation reader or poll real hardware.
+            using(var image=new Bitmap(130,60))
+            using(var graphics=Graphics.FromImage(image)){
+                foreach(double value in new[]{50d,50d,Double.NaN,50d,50d,50d})
+                    history.Add(new Metrics{Cpu=value});
+                Trace(graphics,0,10,5,100,40,Ice,-1,100);
+                Need(image.GetPixel(20,25).A>0&&image.GetPixel(90,25).A>0&&image.GetPixel(50,25).A==0,
+                     "missing point splits graph and preserves earlier samples");
+            }
+            stats=history[0];
             started=true;hasLiveWatch=false;RefreshTimers();
             Need(suspended&&!sample.Enabled,"hidden with no attached processes");
+            Need(history.Count==0&&Double.IsNaN(stats.Cpu)&&samplingEpoch!=workerEpoch,"discard rates on suspend");
+            int epoch=samplingEpoch;
             hasLiveWatch=true;RefreshTimers();
             Need(suspended&&sample.Enabled&&sample.Interval==6000,"hidden with solver attached");
+            Need(samplingEpoch==epoch,"repeated visibility events do not restart sampling");
             hasLiveWatch=false;RefreshTimers();
             Need(!sample.Enabled,"hidden after exit");
         }

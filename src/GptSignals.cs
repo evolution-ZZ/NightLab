@@ -35,7 +35,7 @@ namespace NightLab {
         struct Signal {
             public string Id, Outcome;
             public bool Active;
-            public long Stamp, First, End;
+            public long Stamp, First, End, OutcomeAt;
         }
         static long Ms(DateTime utc) { return (utc.Ticks - Epoch) / TimeSpan.TicksPerMillisecond; }
 
@@ -156,7 +156,8 @@ namespace NightLab {
             Guid key;
             if (id < 0 || state < 0 || !Guid.TryParseExact(Encoding.ASCII.GetString(b, id, 36), "D", out key)
                 || key == Guid.Empty) return;
-            events.Add(new Signal { Id = key.ToString("D"), Stamp = stamp, Active = state == 1, Outcome=outcome });
+            events.Add(new Signal { Id = key.ToString("D"), Stamp = stamp, Active = state == 1,
+                                    Outcome=outcome, OutcomeAt=stamp });
         }
 
         void Tail(string path, Cursor c, long now, List<Signal> events) {
@@ -193,18 +194,29 @@ namespace NightLab {
             } finally { Array.Clear(scratch, 0, used); }
         }
 
+        // At equal timestamps prefer explicit outcomes, even across files or polls.
+        static int Priority(Signal signal) {
+            if (signal.Active) return 0;
+            if (signal.OutcomeAt < signal.Stamp || signal.Outcome=="ended") return 1;
+            return signal.Outcome=="failed" ? 4 : signal.Outcome=="stopped" ? 3 : 2;
+        }
         void Merge(long now, List<Signal> events) {
             events.Sort(delegate(Signal a, Signal b) {
                 int diff = a.Stamp.CompareTo(b.Stamp);
-                return diff == 0 ? b.Active.CompareTo(a.Active) : diff;
+                return diff == 0 ? Priority(a).CompareTo(Priority(b)) : diff;
             });
             foreach (Signal item in events) {
                 Signal old;
                 bool known = states.TryGetValue(item.Id, out old);
-                if (known && (old.Stamp > item.Stamp || (old.Stamp == item.Stamp && !old.Active))) continue;
+                if (known && (old.Stamp > item.Stamp || (old.Stamp == item.Stamp && Priority(old)>=Priority(item)))) continue;
                 Signal next = item;
                 next.First = known && old.Active && item.Stamp - old.Stamp < Lifetime ? old.First : item.Stamp;
                 next.End = item.Active ? old.End : item.Stamp;
+                // Idle advances the stale-data cutoff, but is not a new outcome.
+                if (known && !old.Active && !item.Active && item.Outcome=="ended" && old.Outcome!="ended") {
+                    next.Outcome=old.Outcome;
+                    next.OutcomeAt=old.OutcomeAt;
+                }
                 states[item.Id] = next; // Keep end markers until stale to reject out-of-order older files.
             }
             foreach (string id in new List<string>(states.Keys)) {
@@ -227,7 +239,7 @@ namespace NightLab {
             lock(cursors) {
                 foreach(var pair in states)if(!pair.Value.Active) {
                     string k="gpt/"+pair.Key;
-                    destination.Ends[k]=new Job { Key=k, Root=k, Gpt=true, End=pair.Value.Stamp/1000, State=pair.Value.Outcome };
+                    destination.Ends[k]=new Job { Key=k, Root=k, Gpt=true, End=pair.Value.OutcomeAt/1000, State=pair.Value.Outcome };
                 }
             }
         }

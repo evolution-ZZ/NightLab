@@ -25,17 +25,26 @@ namespace NightLab {
             // A stream may precede the first catalog entry. Reserve a seat for the same
             // ID, but never resurrect archived rows or known non-GPT threads.
             bool stream=ids.Length>6;
-            string prefix=stream?"WITH observed(id) AS (VALUES "+ids.ToString()+") ":"";
+            string prefix=stream?"WITH observed(id) AS (VALUES "+ids.ToString()+"), ":"WITH ";
             string extra=stream?" OR lower(thread_id) IN (SELECT id FROM observed)":"";
-            string pending=stream?@" UNION ALL SELECT id,'','',-1,0 FROM observed
+            string pending=stream?@" UNION ALL SELECT id,'','',-1,0,0 FROM observed
                 WHERE id IS NOT NULL AND NOT EXISTS
                     (SELECT 1 FROM local_thread_catalog l WHERE lower(l.thread_id)=observed.id) ":"";
-            string sql=prefix+@"SELECT lower(thread_id),substr(trim(display_title),1,80),conversation_origin,
-                coalesce(chatgpt_async_status,-1),cast(source_updated_at AS integer)
+            // Only fetch titles for candidate IDs. A different host may have a newer
+            // terminal row for the same ID. Sort before rounding fractional seconds.
+            const string recent=@"source_updated_at BETWEEN strftime('%s','now')-3600 AND strftime('%s','now')+5";
+            string sql=prefix+@"recent_active(id) AS (
+                SELECT lower(thread_id) FROM local_thread_catalog
+                WHERE source_kind='chatgpt' AND missing_candidate=0
+                  AND chatgpt_async_status IN (1,3,5,6,7) AND "+recent+@")
+                SELECT lower(thread_id),substr(trim(display_title),1,80),conversation_origin,
+                coalesce(chatgpt_async_status,-1),source_updated_at,
+                CASE WHEN chatgpt_async_status IN (2,4) THEN 1 ELSE 0 END
                 FROM local_thread_catalog WHERE source_kind='chatgpt' AND missing_candidate=0
-                AND ((chatgpt_async_status IN (1,3,5,6,7) AND source_updated_at>=strftime('%s','now')-3600)
+                AND ((chatgpt_async_status IN (1,2,3,4,5,6,7) AND "+recent+@"
+                      AND lower(thread_id) IN (SELECT id FROM recent_active))
                 "+extra+")"+pending+@"
-                UNION ALL SELECT '','','',-1,0 ORDER BY 5 DESC";
+                UNION ALL SELECT '','','',-1,0,0 ORDER BY 5 DESC,6 DESC";
             IntPtr db=IntPtr.Zero, st=IntPtr.Zero;
             try {
                 string uri=new Uri(Path.GetFullPath(path)).AbsoluteUri+"?mode=ro";

@@ -86,7 +86,17 @@ NightLab 在本机运行，不要求登录、API 密钥或额外服务。它不�
 
 </details>
 
-## 构建与验证
+## 开发与构建
+
+应用使用 C# 和 Windows Forms。[`build.ps1`](build.ps1) 是构建入口，默认只编译 `src/` 下的应用代码，生成 `bin/NightLab.exe`。
+
+| 目录 | 内容 |
+| --- | --- |
+| [`src/`](src/) | 应用入口、任务与进程采样、时间轴和界面绘制 |
+| [`tests/`](tests/) | 离线测试、动效测试与本机磁盘采样检查 |
+| [`assets/`](assets/) | 编译时嵌入的城市背景、图标、主题及素材生成脚本 |
+| [`docs/`](docs/) | 使用说明引用的截图和动画 |
+| [`tools/`](tools/) | 使用模拟数据导出演示视频的工具 |
 
 Windows x64、PowerShell 7 和 .NET Framework 4.8 即可。默认构建仅编译，不启动监控，无需 NuGet 或 Python。
 
@@ -101,7 +111,7 @@ pwsh -File ./build.ps1
 | --- | --- |
 | `pwsh -File ./build.ps1 -Test -Preview` | 离线验证会话、动作、用量、进程生命周期和跨页提醒，在 bin 生成模拟预览图 |
 | `pwsh -File ./build.ps1 -MotionTest` | 验证流光密度、暂停稳定性和本机绘制节奏 |
-| `pwsh -File ./src/check-disks.ps1` | 使用本机物理磁盘计数器检查四次采样 |
+| `pwsh -File ./tests/check-disks.ps1` | 使用本机计数器检查六次采样，验证暂停后首次采样不会沿用旧速率 |
 | `pwsh -File ./build.ps1 -FFmpeg <ffmpeg.exe 路径>` | 用支持 libx264 的本机 FFmpeg 导出模拟演示 |
 | `./bin/NightLab.exe --maximized` | 最大化启动 |
 

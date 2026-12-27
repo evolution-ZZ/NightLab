@@ -28,7 +28,10 @@ static class ActivitySpec {
     static extern int sqlite3_exec(IntPtr db,byte[] sql,IntPtr cb,IntPtr arg,IntPtr err);
     [DllImport("winsqlite3.dll",CallingConvention=CallingConvention.Cdecl)]
     static extern int sqlite3_close(IntPtr db);
-    static void Check(bool ok,string reason){if(!ok)throw new Exception(reason);checks++;}
+    static void Check(bool ok,string reason){
+        if(!ok){ Console.Error.WriteLine("Activity check failed: "+reason); Environment.Exit(1); }
+        checks++;
+    }
     static void Sql(string file,string sql){
         IntPtr d;
         if(sqlite3_open_v2(Utf.GetBytes(Path.Combine(Pulse.Home,file+".sqlite")+"\0"),out d,6,IntPtr.Zero)!=0)
@@ -119,6 +122,29 @@ static class ActivitySpec {
         p=Pulse.Read();a.Read(p);Check(p.Jobs[0].WaitKind=="","Resolve numeric request ID");
         File.AppendAllText(f,Action("functions.request_user_input")+answer,Utf);
         p=Pulse.Read();a.Read(p);Check(p.Jobs[0].State=="running","Qualified input tool");
+        string ask=Action("functions.request_user_input_async");
+        string approve=Event("event_msg","{\"type\":\"exec_approval_request\",\"call_id\":\"cmd\",\"request_id\":101}");
+        string grant=Event("event_msg","{\"type\":\"server_request_resolved\",\"request_id\":101}");
+        File.AppendAllText(f,ask+approve,Utf);
+        p=Pulse.Read();a.Read(p);Check(p.Jobs[0].WaitKind=="approval","Most recent pending request");
+        File.AppendAllText(f,grant,Utf);
+        p=Pulse.Read();a.Read(p);Check(p.Jobs[0].State=="waiting"&&p.Jobs[0].WaitKind=="input","Approval leaves earlier input pending");
+        File.AppendAllText(f,grant+answer,Utf);
+        p=Pulse.Read();a.Read(p);Check(p.Jobs[0].State=="running","Duplicate response and last pending reply");
+        File.AppendAllText(f,ask+approve+answer,Utf);
+        p=Pulse.Read();a.Read(p);Check(p.Jobs[0].WaitKind=="approval","Resolving older input leaves newer approval");
+        File.AppendAllText(f,Event("event_msg","{\"type\":\"exec_approval_request\",\"call_id\":\"cmd\"}")+grant,Utf);
+        p=Pulse.Read();a.Read(p);Check(p.Jobs[0].State=="running","Repeated request retains numeric alias");
+        File.AppendAllText(f,approve+ask+Event("event_msg","{\"type\":\"request_user_input\",\"call_id\":\"req-1\",\"request_id\":102}")+
+            Event("event_msg","{\"type\":\"request_user_input_response\",\"request_id\":102}"),Utf);
+        p=Pulse.Read();a.Read(p);Check(p.Jobs[0].WaitKind=="approval","Input alias resolves one request without removing approval");
+        File.AppendAllText(f,Event("event_msg","{\"type\":\"exec_command_begin\",\"call_id\":\"cmd\"}"),Utf);
+        p=Pulse.Read();a.Read(p);Check(p.Jobs[0].State=="executing"&&p.Jobs[0].WaitKind=="","Command begins after final approval");
+        File.AppendAllText(f,Event("event_msg","{\"type\":\"exec_approval_request\",\"call_id\":\"cmd\"}")+
+            Event("event_msg","{\"type\":\"exec_approval_request\",\"request_id\":101}")+approve+grant,Utf);
+        p=Pulse.Read();a.Read(p);Check(p.Jobs[0].State=="running","Paired IDs join two earlier observations");
+        File.AppendAllText(f,Event("event_msg","{\"type\":\"request_approval\"}"),Utf);
+        p=Pulse.Read();a.Read(p);Check(p.Jobs[0].State=="running","Missing IDs cannot create an unresolvable wait");
         Sql(catalog,"UPDATE threads SET updated_at="+clock+"-800 WHERE id='d'");
         Check(a.Read(Pulse.Read()).Count==0,"Inactive is not ended");
         Sql(catalog,"UPDATE threads SET updated_at="+clock+" WHERE id='d'");

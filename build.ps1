@@ -14,13 +14,12 @@ if ($FFmpeg) { $FFmpeg = (Resolve-Path -LiteralPath $FFmpeg).Path }
 Push-Location -LiteralPath $bin
 try {
     $sources = Get-ChildItem -LiteralPath ../src -Filter '*.cs' -File |
-        Where-Object { $_.Name -notin @('MotionTest.cs','Clip.cs') } |
         Sort-Object Name | Select-Object -ExpandProperty FullName
     & $compiler @flags /target:winexe /out:NightLab.exe @sources
     if ($LASTEXITCODE) { throw 'NightLab compilation failed' }
     Get-Item -LiteralPath NightLab.exe | Select-Object FullName,Length
     if ($Test) {
-        & ../src/test-chat.ps1
+        & ../tests/chat.ps1
         & ../tests/activity.ps1
         & ../tests/watch.ps1
         & $compiler @flags /target:exe /main:NightLab.Lab /out:HubSpec.exe @sources (Join-Path $PSScriptRoot 'tests/HubSpec.cs')
@@ -34,13 +33,13 @@ try {
         Write-Output "Synthetic preview saved in $bin\demo.png"
     }
     if ($MotionTest) {
-        & $compiler @flags /target:exe /main:NightLab.Lab /out:MotionTest.exe @sources (Join-Path $PSScriptRoot 'src/MotionTest.cs')
+        & $compiler @flags /target:exe /main:NightLab.Lab /out:MotionTest.exe @sources (Join-Path $PSScriptRoot 'tests/MotionTest.cs')
         if ($LASTEXITCODE) { throw 'Motion test compilation failed' }
         & ./MotionTest.exe
         if ($LASTEXITCODE) { throw 'Motion test failed' }
     }
     if ($FFmpeg) {
-        & $compiler @flags /target:exe /main:NightLab.Lab /out:Clip.exe @sources (Join-Path $PSScriptRoot 'src/Clip.cs')
+        & $compiler @flags /target:exe /main:NightLab.Lab /out:Clip.exe @sources (Join-Path $PSScriptRoot 'tools/Clip.cs')
         if ($LASTEXITCODE) { throw 'Clip compilation failed' }
         & ./Clip.exe $FFmpeg
         if ($LASTEXITCODE) { throw 'Video export failed' }

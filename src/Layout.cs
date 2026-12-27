@@ -359,11 +359,18 @@ namespace NightLab {
             var points=new List<PointF>(history.Count);
             for(int i=0;i<history.Count;i++){
                 double val=Source(history[i],n,disk);
-                if(double.IsNaN(val)||double.IsInfinity(val)){points.Clear();continue;}
+                if(double.IsNaN(val)||double.IsInfinity(val)){
+                    TraceSegment(g,points,n,x,y,ht,color,false);
+                    points.Clear();
+                    continue;
+                }
                 float xx=x+width-(history.Count-i-1)*width/(float)Math.Max(5,history.Count-1);
                 float yy=y+ht-1-(float)Math.Min(1.0,val/peak)*(ht-1);
                 points.Add(new PointF(xx,yy));
             }
+            TraceSegment(g,points,n,x,y,ht,color,true);
+        }
+        void TraceSegment(Graphics g,List<PointF> points,int n,int x,int y,int ht,int color,bool latest){
             if(points.Count==0)return;
             PointF end=points[points.Count-1];
             if(points.Count>1){
@@ -380,7 +387,7 @@ namespace NightLab {
                     g.DrawLines(pen,line);
                 }
             }
-            Dot(g,color,(int)end.X-2,(int)end.Y-2,4);
+            if(latest||points.Count==1)Dot(g,color,(int)end.X-2,(int)end.Y-2,4);
         }
         void DiskTile(Graphics g,DiskSample d,int x,int area,int title,int vp,int sp,int big,int color){
             string caption=d==null?"物理磁盘":"磁盘 "+d.Index;

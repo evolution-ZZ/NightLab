@@ -72,6 +72,9 @@ namespace NightLab {
                 return tick.Path;
             }finally{if(h!=IntPtr.Zero)CloseHandle(h);}
         }
+        internal void ResetRates(){
+            lock(gate){tracked.Clear();when=0;}
+        }
         // Classify by executable first. Include generic runtimes only within this desktop app's own resources.
         public Load[] Sample(List<ProcInfo> snapshot,int[] roles=null){
             lock(gate)return Collect(snapshot,roles);

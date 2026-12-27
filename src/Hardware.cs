@@ -24,6 +24,15 @@ namespace NightLab {
         const double GiB = 1073741824.0, MiB = 1048576.0;
         bool closed, first=true;
 
+        // Leave the driver and PDH query open. The next sample seeds all deltas
+        // but can still report instantaneous memory, GPU and physical disk names.
+        internal void ResetRates() {
+            previousTotal=previousIdle=networkTime=0;
+            previous.Clear();
+            next.Clear();
+            priorDisks.Clear();
+        }
+
         public Metrics Sample() {
             var m = new Metrics();
             if (closed) return m;

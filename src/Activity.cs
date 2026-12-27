@@ -185,12 +185,37 @@ namespace NightLab {
         sealed class Cursor {
             internal long Offset;
             long total=-1,context=-1,limit=-1,activityAt;
-            string state="running", wait="", request="",alternate="",model="";
+            string state="running",model="";
             bool differentTurn;
+
+            // A tool call and its server request can report different IDs for the
+            // same pending action. Keep both until either one receives a reply.
+            sealed class Pending {
+                internal string Kind;
+                internal readonly HashSet<string> Ids=new HashSet<string>(StringComparer.Ordinal);
+                internal bool Matches(string call,string request) {
+                    return Ids.Contains(call) || Ids.Contains(request);
+                }
+            }
+            readonly List<Pending> pending=new List<Pending>();
+
+            void Request(string kind,string call,string request) {
+                if(call.Length==0 && request.Length==0) return;
+                var item=new Pending { Kind=kind };
+                if(call.Length!=0) item.Ids.Add(call);
+                if(request.Length!=0) item.Ids.Add(request);
+                // An event containing both IDs can join two earlier observations.
+                for(int i=pending.Count-1;i>=0;i--) {
+                    if(!pending[i].Matches(call,request)) continue;
+                    item.Ids.UnionWith(pending[i].Ids);
+                    pending.RemoveAt(i);
+                }
+                pending.Add(item);
+            }
 
             internal void Reset() {
                 Offset=activityAt=0; total=context=limit=-1;
-                state="running"; wait=request=alternate=model=""; differentTurn=false;
+                state="running"; model=""; pending.Clear(); differentTurn=false;
             }
             internal void Apply(Job j,long now,bool ended) {
                 // Thread token consumption can include repeated cached inputs. Context
@@ -199,7 +224,7 @@ namespace NightLab {
                 j.Context=context; j.Limit=limit;
                 if(model.Length>0) j.Model=model;
                 if(ended) return;
-                if(wait.Length!=0) { j.State="waiting"; j.WaitKind=wait; }
+                if(pending.Count!=0) { j.State="waiting"; j.WaitKind=pending[pending.Count-1].Kind; }
                 else if(activityAt>=now-30 && activityAt<=now+5) j.State=state;
             }
 
@@ -276,13 +301,10 @@ namespace NightLab {
                 if(answer || reason.Length!=0) {
                     string id=p.Get("call_id").Id(), other=p.Get("request_id").Id();
                     if(reason.Length!=0) {
-                        request=id; alternate=other; wait=reason;
+                        Request(reason,id,other);
                         return;
                     }
-                    if((id.Length!=0 && (request==id || alternate==id)) ||
-                       (other.Length!=0 && (request==other || alternate==other))) {
-                        wait=request=alternate=""; state="running";
-                    }
+                    if(pending.RemoveAll(item=>item.Matches(id,other))!=0) state="running";
                 }
                 if(type=="event_msg" && (kind=="item_completed" || kind=="item_started")) {
                     Json item=p.Get("item");

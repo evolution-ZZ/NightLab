@@ -120,6 +120,65 @@ static class ChatSpec {
         foreach(var j in p.Jobs) Check(!j.Sub && j.Key==j.Root && seen.Add(j.Key),"unique main seats");
         return p;
     }
+    static void CheckEndMarkers(Conversations c, GptSignals signals) {
+        File.AppendAllText(log,Event(61,"failed",55)+Event(61,"idle",50)+
+            Event(62,"idle",53)+Event(62,"error",53)+
+            Event(63,"failed",52)+Event(63,"streaming",52)+Event(63,"idle",52)+
+            Event(64,"ended",50)+Event(64,"completed",54)+Event(65,"cancelled",52),Utf);
+        var p=c.Snapshot(false);
+        Check(p.Ends["gpt/"+Id(61)].State=="failed" && p.Ends["gpt/"+Id(61)].End==now-55,
+              "idle cannot erase a failure or change its time");
+        Check(p.Ends["gpt/"+Id(62)].State=="failed" && p.Ends["gpt/"+Id(63)].State=="failed" &&
+              Find(p,63)==null,"same-millisecond terminal precedence in either order");
+        Check(p.Ends["gpt/"+Id(64)].State=="completed" && p.Ends["gpt/"+Id(64)].End==now-54,
+              "out-of-order generic end after completion");
+        File.AppendAllText(log,Event(61,"streaming",52)+Event(65,"idle",49)+Event(66,"idle",46),Utf);
+        p=c.Snapshot(false);
+        Check(Find(p,61)==null && signals.EndedAt(Id(61))==now-50 && p.Ends["gpt/"+Id(61)].State=="failed",
+              "latest idle still blocks late activity");
+        Check(p.Ends["gpt/"+Id(65)].State=="stopped","explicit stop survives a later idle poll");
+        File.AppendAllText(log,Event(61,"streaming",42)+Event(66,"failed",46),Utf);
+        p=c.Snapshot(false);
+        Check(Find(p,61).Start==now-42 && !p.Ends.ContainsKey("gpt/"+Id(61)),"new activity resets the old outcome");
+        Check(p.Ends["gpt/"+Id(66)].State=="failed","stronger equal-time evidence in a later poll");
+        File.AppendAllText(log,Event(61,"idle",36),Utf);
+        Check(c.Snapshot(false).Ends["gpt/"+Id(61)].State=="ended","failure does not leak into next turn");
+    }
+    static void CheckHostOrder(Conversations c) {
+        Db("sqlite\\codex.db",Cat(71,"Stale","3",100,"chatgpt",0,false,false)+
+            Cat(71,"Finished","4",20,"chatgpt",0,false,true)+
+            Cat(72,"Old end","2",100,"chatgpt",0,false,true)+
+            Cat(72,"Restarted","1",20,"chatgpt",0,true,false)+
+            Cat(73,"Tied active","5",50,"chatgpt",0,false,false)+
+            Cat(73,"Tied end","2",50,"chatgpt",0,false,true)+
+            Cat(74,"Old end","4",40,"chatgpt",0,false,false)+
+            Cat(74,"Later fraction","3",40,"chatgpt",0,false,true)+
+            Cat(75,"Active","7",50,"chatgpt",0,false,false)+
+            Cat(75,"Hidden","2",20,"chatgpt",1,false,true)+
+            Cat(76,"Active","6",50,"chatgpt",0,false,false)+
+            Cat(76,"Other","4",20,"vscode",0,false,true)+
+            "UPDATE local_thread_catalog SET source_updated_at=source_updated_at+0.25 WHERE display_title='Later fraction';");
+        var p=c.Snapshot(false);
+        Check(p.CatalogOk && Find(p,71)==null,"newer end vetoes stale activity from another host without a log");
+        Check(Find(p,72).Work && Find(p,72).Title=="Restarted","newer active row wins across hosts");
+        Check(Find(p,73)==null,"equal-time catalog end takes precedence");
+        Check(Find(p,74).Title=="Later fraction","compare unrounded catalog timestamps");
+        Check(Find(p,75)!=null && Find(p,76)!=null,"hidden and unrelated rows cannot close a seat");
+        File.AppendAllText(log,Event(71,"streaming",10)+Event(73,"streaming",65),Utf);
+        p=c.Snapshot(false);
+        Check(Find(p,71).Start==now-10 && Find(p,73)==null,"new log can reopen, old log cannot override end");
+        // The view raises integer overflow if a noncandidate title is evaluated.
+        Db("sqlite\\codex.db",Cat(77,"Recent idle","2",5,"chatgpt",0,false,false)+
+            Cat(78,"Expired active","3",7200,"chatgpt",0,false,false)+@"
+            ALTER TABLE local_thread_catalog RENAME TO fixture_rows;
+            CREATE VIEW local_thread_catalog AS SELECT host_id,thread_id,
+                CASE WHEN display_title IN ('Recent idle','Expired active')
+                     THEN abs(-9223372036854775808+missing_candidate) ELSE display_title END AS display_title,
+                source_kind,missing_candidate,conversation_origin,chatgpt_async_status,source_updated_at FROM fixture_rows;");
+        p=c.Snapshot(false);
+        Check(p.CatalogOk && Find(p,72)!=null && Find(p,77)==null && Find(p,78)==null,
+              "skip titles outside active and observed IDs");
+    }
     static void Run(string relativeLog) {
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
         home=AppDomain.CurrentDomain.BaseDirectory;
@@ -210,6 +269,8 @@ static class ChatSpec {
         var hidden=LiveSeats.Combine(p,tracker.Update(cleared,now+6,s=>false));
         Check(hidden.Gpt==2&&Find(hidden,11)!=null,"scrolled out keeps independent evidence");
         Check(Object.ReferenceEquals(LiveSeats.Combine(p,tracker.Update(null,now+7,s=>false)),p),"offline fallback");
+        CheckEndMarkers(c,signals);
+        CheckHostOrder(c);
         Console.WriteLine("PASS: "+checks+" offline checks, including sidebar merge. Synthetic SQLite and events only.");
     }
     public static int Main(string[] args) {
@@ -221,7 +282,7 @@ static class ChatSpec {
     $src = Join-Path $box 'Spec.cs'
     $exe = Join-Path $box 'Spec.exe'
     [IO.File]::WriteAllText($src,$spec,[Text.UTF8Encoding]::new($true))
-    $parts = @('Chat.cs','Jobs.cs','GptSignals.cs','TitleJoin.cs','SeatMerge.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    $parts = @('Chat.cs','Jobs.cs','GptSignals.cs','TitleJoin.cs','SeatMerge.cs') | ForEach-Object { Join-Path $PSScriptRoot '../src' $_ }
     & $csc /nologo /langversion:5 /codepage:65001 /target:exe "/out:$exe" $src @parts
     if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
     & $exe $logRel
