@@ -1,0 +1,1 @@
+codex-theme-v1:{"codeThemeId":"nord","theme":{"accent":"#8ab9ad","accentSource":"custom","contrast":50,"ink":"#d1d8d9","opaqueWindows":false,"surface":"#1d242b","fonts":{"code":null,"ui":null},"semanticColors":{"diffAdded":"#95be9b","diffRemoved":"#d59c91","skill":"#9bb3ca"}},"variant":"dark"}

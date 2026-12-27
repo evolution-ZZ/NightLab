@@ -1,0 +1,16 @@
+/bin/
+/src/chat-spec-*/
+*.user
+*.suo
+*.log
+*.sqlite*
+*.db*
+*.exe
+*.pdb
+*.zip
+*.mp4
+frames-*.txt
+monitor.*
+test-error.txt
+.vs/
+__pycache__/

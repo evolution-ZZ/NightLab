@@ -1,0 +1,272 @@
+using System;
+using System.IO;
+using System.Windows.Forms;
+using System.Threading;
+using System.Diagnostics;
+using System.Text;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Collections.Generic;
+using System.Drawing;
+using Timer=System.Windows.Forms.Timer;
+[assembly: AssemblyTitle("夜航实验室")]
+[assembly: AssemblyDescription("Codex 与 ChatGPT 本机任务与系统监视器")]
+[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+namespace NightLab {
+    sealed partial class Lab : Form {
+        readonly Timer sample=new Timer();
+        readonly FrameClock frames;
+        readonly Action drawFrame;
+        readonly Stopwatch time=Stopwatch.StartNew();
+        readonly ToolTip tip=new ToolTip();
+        readonly Observatory art=new Observatory();
+        readonly Hardware hardware=new Hardware();
+        readonly Conversations chats=new Conversations();
+        readonly object hwLock=new object();
+        readonly Dictionary<string,ProcInfo> links=new Dictionary<string,ProcInfo>();
+        List<ProcInfo> processes=new List<ProcInfo>();
+        readonly List<Metrics> history=new List<Metrics>();
+        Metrics stats=new Metrics();
+        Pulse pulse=null,basePulse=null;
+        readonly SidebarFeed feed;
+        LiveSeats live;
+        bool listen=false;
+        int page=0,passes,busy,hover=-1,down=-1;
+        Job[] seats=new Job[6];
+        int Pages{get{return pulse==null?1:Math.Max(1,(pulse.Jobs.Count+5)/6);}}
+        string copyNote="",pendingKey=null;
+        double clockOffset,pausedAt,echo=-100,toastUntil;
+        bool paused,panorama,latestFailed,fullscreen,privateMode,oldMax,foreground,started,suspended;
+        volatile bool shuttingDown;
+        double Now {get{return paused?pausedAt:time.Elapsed.TotalSeconds-clockOffset;}}
+        long seconds;
+        Rectangle oldBounds;
+        float dpi=1f;
+        ContextMenuStrip menu;
+        protected override bool ShowWithoutActivation {get{return true;}}
+        [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(IntPtr handle, int attribute,ref int value,int size);
+        protected override void OnHandleCreated(EventArgs e){
+            base.OnHandleCreated(e);
+            try{int dark=1,bg=0x1E0D08,fg=0xFFEECD;DwmSetWindowAttribute(Handle,20,ref dark,4);DwmSetWindowAttribute(Handle,35,ref bg,4);DwmSetWindowAttribute(Handle,36,ref fg,4);}catch{}
+        }
+        public Lab(bool preview) {
+            Text="夜航实验室   /   NIGHTLAB";
+            using(Stream s=Observatory.Asset("icon"))Icon=new Icon(s);
+            KeyPreview=true;AutoScaleMode=AutoScaleMode.None;
+            FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;MinimizeBox=true;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.ResizeRedraw|ControlStyles.Opaque,true);
+            BackColor=C(Deep);StartPosition=FormStartPosition.Manual;
+            using(var g=Graphics.FromHwnd(IntPtr.Zero))dpi=g.DpiX/96f;
+            var area=Screen.PrimaryScreen.WorkingArea;
+            dpi=Math.Min(dpi,Math.Min(area.Width/690f,area.Height/625f));
+            MinimumSize=new Size((int)(635*dpi),(int)(550*dpi));
+            ClientSize=new Size(Math.Min((int)(1190*dpi),(int)(area.Width*.84)),Math.Min((int)(715*dpi),(int)(area.Height*.77)));
+            Location=new Point(area.Right-Width-(int)(24*dpi),area.Top+Math.Max(0,(area.Height-Height)/3));
+            tip.ShowAlways=true;tip.InitialDelay=360;tip.ReshowDelay=50;tip.AutoPopDelay=11000;
+            menu=new ContextMenuStrip{BackColor=C(Panel),ForeColor=C(Ink),ShowImageMargin=false,Font=new Font("Microsoft YaHei UI",10)};
+            menu.Renderer=new DarkMenu();
+            menu.Opening+=delegate(object o,System.ComponentModel.CancelEventArgs args){
+                menu.Items[0].Text=TopMost?"取消置顶":"窗口置顶";
+                menu.Items[1].Text=panorama?"显示工位":"隐藏工位，只看夜景";
+                menu.Items[2].Text=privateMode?"显示任务名称":"隐藏任务与进程名称";
+                menu.Items[3].Text=paused?"继续动效":"暂停动效";
+            };
+            menu.Items.Add("窗口置顶",null,delegate{TopMost=!TopMost;Invalidate();});
+            menu.Items.Add("隐藏工位，只看夜景",null,delegate{ToggleRoom();});
+            menu.Items.Add("隐藏任务与进程名称",null,delegate{privateMode=!privateMode;tip.RemoveAll();hover=-1;Invalidate();});
+            menu.Items.Add("暂停动效",null,delegate{ToggleAnimation();});
+            menu.Items.Add("开启读取 GPT 侧栏",null,delegate{
+                listen=!listen;
+                menu.Items[4].Text=listen?"暂停读取 GPT 侧栏":"开启读取 GPT 侧栏";
+                live=null;
+                if(feed!=null)feed.Enable(listen&&!suspended);
+                CombineSeats();
+            });
+            menu.Items.Add("打开程序所在目录",null,delegate{try{Process.Start(new ProcessStartInfo(AppDomain.CurrentDomain.BaseDirectory){UseShellExecute=true});}catch{}});
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("退出夜航实验室",null,delegate{Close();});
+            if(preview)return;
+            feed=new SidebarFeed(delegate(LiveSeats value){
+                if(shuttingDown||!IsHandleCreated)return;
+                BeginInvoke((Action)delegate{
+                    if(shuttingDown||suspended||!listen)return;
+                    live=value;
+                    CombineSeats();
+                });
+            });
+            drawFrame=Present;
+            frames=new FrameClock(delegate{BeginInvoke(drawFrame);});
+            sample.Interval=2000;sample.Tick+=delegate{Poll();};
+            Shown+=delegate{started=true;RefreshTimers();};
+            Activated+=delegate{foreground=true;RefreshTimers();};
+            Deactivate+=delegate{foreground=false;RefreshTimers();};
+            FormClosed+=delegate{shuttingDown=true;frames.Dispose();sample.Stop();feed.Dispose();};
+            Resize+=delegate{RefreshTimers();if(WindowState!=FormWindowState.Minimized)Invalidate();};
+            VisibleChanged+=delegate{RefreshTimers();};
+        }
+        void Present(){
+            try{
+                if(shuttingDown||!Visible||suspended||paused||WindowState==FormWindowState.Minimized)return;
+                if(!foreground&&Obscured())return;
+                long sec=time.ElapsedMilliseconds/1000;
+                if(sec!=seconds||main<1||height<1){
+                    seconds=sec;Invalidate(new Rectangle(0,0,ClientSize.Width,(int)((top+height)*scale)));
+                }else{
+                    int y=(int)Math.Ceiling(top*scale);
+                    Invalidate(new Rectangle(0,y,(int)(main*scale),(int)((top+height)*scale)-y));
+                }
+                Update();
+            }finally{frames.Complete();}
+        }
+        void RefreshTimers(){
+            if(!started||shuttingDown)return;
+            if(!Visible||WindowState==FormWindowState.Minimized){
+                suspended=true;frames.Set(0);sample.Stop();feed.Enable(false);live=null;return;
+            }
+            if(!sample.Enabled){
+                if(suspended)history.Clear();
+                suspended=false;passes=0;feed.Enable(listen);Poll();sample.Start();
+            }
+            if(foreground)probeAt=0;
+            frames.Set(paused?0:foreground?60:30);
+        }
+        protected override void Dispose(bool disposing){
+            if(disposing){
+                shuttingDown=true;if(feed!=null)feed.Dispose();if(frames!=null)frames.Dispose();sample.Dispose();tip.Dispose();if(menu!=null)menu.Dispose();art.Dispose();
+                lock(hwLock)hardware.Dispose();
+                if(nameplates!=null)nameplates.Dispose();
+                foreach(var f in fonts.Values)f.Dispose();fonts.Clear();
+            }base.Dispose(disposing);
+        }
+        class DarkMenu:ToolStripProfessionalRenderer{
+            public DarkMenu(){RoundedEdges=false;}
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
+                using(var b=new SolidBrush(C(e.Item.Selected?0x213454:Panel)))e.Graphics.FillRectangle(b,new Rectangle(Point.Empty,e.Item.Size));
+            }
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){e.TextColor=C(Ink);base.OnRenderItemText(e);}
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){using(var p=new Pen(C(Edge)))e.Graphics.DrawRectangle(p,0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1);}
+        }
+        void CombineSeats(){
+            pulse=LiveSeats.Combine(basePulse,listen&&feed!=null&&feed.Fresh?live:null);
+            latestFailed=pulse==null;Assign();
+        }
+        void Assign(){
+            page=Math.Max(0,Math.Min(Pages-1,page));
+            Array.Clear(seats,0,seats.Length);
+            if(pulse!=null)for(int j=0;j<6&&page*6+j<pulse.Jobs.Count;j++)seats[j]=pulse.Jobs[page*6+j];
+            if(hover==7||hover>=10&&hover<26||hover==8||hover==96)tip.SetToolTip(this,Hint(hover));
+            RefreshTimers();
+            Invalidate();
+        }
+        void Poll(){
+            if(shuttingDown||suspended||Interlocked.Exchange(ref busy,1)!=0)return;
+            bool refreshCodex=passes%2==0||pulse==null;
+            bool scanProcesses=refreshCodex||foreground||loads==null;
+            passes++;
+            ThreadPool.QueueUserWorkItem(delegate(object state){
+                try{
+                    Metrics m=null;Pulse p=null;List<ProcInfo> procs=null;
+                    try{lock(hwLock){if(shuttingDown)return;m=hardware.Sample();}}catch{}
+                    try{p=chats.Snapshot(refreshCodex);}catch{}
+                    Load[] collected=null;Wings aircraft=null;
+                    if(scanProcesses)try{procs=ProcInfo.ListAll();}catch{}
+                    if(procs!=null){
+                        try{aircraft=new Wings(procs);}catch{}
+                        try{collected=sampler.Sample(procs,aircraft==null?null:aircraft.Roles);}catch{}
+                    }
+                    if(shuttingDown||!IsHandleCreated)return;
+                    BeginInvoke((Action)delegate{
+                        if(shuttingDown||suspended)return;
+                        if(m!=null){stats=m; history.Add(m); if(history.Count>60)history.RemoveAt(0);}
+                        if(scanProcesses){loads=collected;wings=aircraft;}
+                        if(procs!=null){
+                            processes=procs;
+                            foreach(var key in new List<string>(links.Keys)){
+                                ProcInfo prev=links[key],match=procs.Find(q=>q.Id==prev.Id&&q.Name==prev.Name);
+                                if(match==null)links.Remove(key);else links[key]=match;
+                            }
+                        }
+                        if(p!=null && pulse!=null && pulse.CodexOk && p.Last>pulse.Last&&!paused)echo=Now;
+                        basePulse=p;CombineSeats();
+                    });
+                }catch(InvalidOperationException){}finally{Interlocked.Exchange(ref busy,0);}
+            });
+        }
+        ProcInfo Linked(Job j){
+            if(privateMode||j==null)return null;
+            ProcInfo p;return links.TryGetValue(j.Root,out p)?p:null;
+        }
+        void Bind(Job job){
+            if(job==null||privateMode)return;
+            ProcInfo result;
+            if(ProcInfo.Pick(this,job.Title,Linked(job),out result)){
+                if(result==null)links.Remove(job.Root);else links[job.Root]=result;
+                hover=-1;tip.RemoveAll();Invalidate();
+            }
+        }
+        void ToggleRoom(){panorama=!panorama;Invalidate();}
+        void ToggleAnimation(){
+            if(paused){paused=false;clockOffset=time.Elapsed.TotalSeconds-pausedAt;}
+            else {pausedAt=Now;paused=true;}
+            RefreshTimers();echo=-100;Invalidate();
+        }
+        void ToggleFull(){
+            if(!fullscreen){
+                oldMax=WindowState==FormWindowState.Maximized;
+                oldBounds=oldMax?RestoreBounds:Bounds;
+                var screen=Screen.FromControl(this);
+                fullscreen=true;WindowState=FormWindowState.Normal;
+                FormBorderStyle=FormBorderStyle.None; Bounds=screen.Bounds;
+            }else{
+                fullscreen=false;WindowState=FormWindowState.Normal;
+                FormBorderStyle=FormBorderStyle.Sizable;Bounds=oldBounds;
+                if(oldMax)WindowState=FormWindowState.Maximized;
+            }
+            Invalidate();
+        }
+        protected override void OnKeyDown(KeyEventArgs e){
+            base.OnKeyDown(e);
+            if(!Enabled)return;
+            if(e.KeyCode==Keys.F11 || (fullscreen&&e.KeyCode==Keys.Escape)){e.Handled=true;ToggleFull();}
+            else if(e.KeyCode==Keys.Space){e.Handled=true;ToggleAnimation();}
+            else if(e.KeyCode==Keys.Right||e.KeyCode==Keys.Left){page=(page+(e.KeyCode==Keys.Right?1:Pages-1))%Pages;Assign();}
+        }
+        protected override void OnMouseMove(MouseEventArgs e){
+            base.OnMouseMove(e);int h=Hit(e.Location);
+            if(h==hover)return;hover=h;
+            Cursor=h>=0&&h<90&&h!=8||h>=DiskHit&&stats.Disks.Length>diskSlots?Cursors.Hand:Cursors.Default;
+            string hint=Hint(h);tip.SetToolTip(this,hint);Invalidate();
+        }
+        protected override void OnMouseLeave(EventArgs e){hover=-1;Invalidate();base.OnMouseLeave(e);}
+        protected override void OnMouseDown(MouseEventArgs e){
+            base.OnMouseDown(e);
+            if(e.Button==MouseButtons.Right){menu.Show(this,e.Location);return;}
+            if(e.Button!=MouseButtons.Left)return;
+            down=Hit(e.Location);
+            Job j=GetJob(down);pendingKey=j==null?null:j.Key;
+        }
+        protected override void OnMouseUp(MouseEventArgs e){
+            base.OnMouseUp(e);
+            if(e.Button!=MouseButtons.Left||Hit(e.Location)!=down)return;
+            int id=down;down=-1;
+            if(id>=DiskHit&&stats.Disks.Length>diskSlots){
+                diskStart=(diskStart+diskSlots)%stats.Disks.Length;
+                tip.SetToolTip(this,Hint(id));Invalidate();return;
+            }
+            Job job=GetJob(id);if(job!=null){if(job.Key==pendingKey)Bind(job);return;}
+            switch(id){
+                case 1:
+                    try{Clipboard.SetText(Observatory.Text("theme"));copyNote="主题码已复制";}catch{copyNote="复制失败";}
+                    toastUntil=time.Elapsed.TotalSeconds+2.3;break;
+                case 2:ToggleAnimation();break;
+                case 3:ToggleFull();break;
+                case 4:menu.Show(this,e.Location);break;
+                case 5:page=(page+1)%Pages;Assign();break;
+                case 6:ToggleRoom();break;
+                case 7:NextDrone();break;
+            }
+            Invalidate();
+        }
+    }
+}
