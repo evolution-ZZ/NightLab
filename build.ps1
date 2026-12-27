@@ -22,7 +22,9 @@ try {
         & ../tests/chat.ps1
         & ../tests/activity.ps1
         & ../tests/watch.ps1
-        & $compiler @flags /target:exe /main:NightLab.Lab /out:HubSpec.exe @sources (Join-Path $PSScriptRoot 'tests/HubSpec.cs')
+        $specs = Get-ChildItem -LiteralPath ../tests -Filter '*Spec.cs' -File |
+            Sort-Object Name | Select-Object -ExpandProperty FullName
+        & $compiler @flags /target:exe /main:NightLab.Lab /out:HubSpec.exe @sources @specs
         if ($LASTEXITCODE) { throw 'Hub tests failed to compile' }
         & ./HubSpec.exe
         if ($LASTEXITCODE) { throw 'Hub tests failed' }

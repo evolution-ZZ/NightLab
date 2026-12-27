@@ -15,7 +15,7 @@ namespace NightLab {
                     Box(g,Deep,457,4,468,47);
                     TechBox(g,475,12,116,32,0x271E40,Violet);
                     TextAt(g,"模拟演示",475,28,116,14,0xDECCFF,false,true,1);
-                    TextAt(g,"3.0   /   任务与进程",608,28,207,13,Muted);
+                    TextAt(g,"3.1   /   任务与进程",608,28,207,13,Muted);
                 }
                 bmp.Save(path,ImageFormat.Png);
             }
@@ -86,17 +86,27 @@ namespace NightLab {
                 try{using(var lab=new Lab(true))lab.Demo();return 0;}
                 catch(Exception ex){File.WriteAllText("test-error.txt",ex.ToString());return 1;}
             }
+            const string gateName=@"Local\NightLab_Dusk_29C853";
             bool first;
-            using(Mutex gate=new Mutex(true,@"Local\NightLab_Dusk_29C853",out first)){
+            using(Mutex gate=new Mutex(true,gateName,out first)){
                 if(first){
-                    try{Process.GetCurrentProcess().PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
-                    using(Lab app=new Lab(false)){
-                        if(Array.IndexOf(args,"--cadence")>=0)app.MeasureCadence();
-                        if(Array.IndexOf(args,"--maximized")>=0)app.WindowState=FormWindowState.Maximized;
-                        Application.Run(app);
-                    }
-                }else MessageBox.Show("夜航实验室已在运行，请点击任务栏中的图标返回。","夜航实验室");
+                    try{
+                        using(var wake=new InstanceWake(gateName))
+                        using(Lab app=new Lab(false)){
+                            try{Process.GetCurrentProcess().PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}
+                            if(Array.IndexOf(args,"--cadence")>=0)app.MeasureCadence();
+                            if(Array.IndexOf(args,"--maximized")>=0)app.WindowState=FormWindowState.Maximized;
+                            app.Shown+=delegate{wake.Listen(action=>app.BeginInvoke(action),app.RestoreWindow);};
+                            app.FormClosed+=delegate{wake.Dispose();};
+                            Application.Run(app);
+                        }
+                    }finally{gate.ReleaseMutex();}
+                    return 0;
+                }
             }
+            // Older versions hold the same mutex but have no restore event.
+            if(!InstanceWake.Request(gateName))
+                MessageBox.Show("未能唤起已运行的夜航实验室。请查看任务栏或系统托盘，若程序刚刚退出，请重新启动。","夜航实验室");
             return 0;
         }
     }

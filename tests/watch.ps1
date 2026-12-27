@@ -44,6 +44,11 @@ class Spec {
             var measured=p.Sample()[0];
             Check(measured.Cpu>=0 && measured.Cpu<=100 && measured.Read>0 && measured.Write>=0,"CPU and I/O deltas");
             Check(initial.Title=="First" && measured.Title=="New title" && initial.Since==measured.Since,"immutable snapshot");
+            Thread.Sleep(140);
+            var resumed=p.Sample(true)[0];
+            Check(resumed.Cpu<0&&resumed.Read<0&&resumed.Write<0&&resumed.MiB>0,"pause resets only interval metrics");
+            Thread.Sleep(140);
+            Check(p.Sample()[0].Cpu>=0,"watch resumes after warmup");
             var copy=p.Sample();
             copy.Clear();
             Check(p.Sample().Count==1,"list snapshot isolation");

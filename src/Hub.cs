@@ -68,7 +68,7 @@ namespace NightLab {
         string HubTip(int id){string s;return itemTips.TryGetValue(id,out s)?s:"";}
         void HubClick(int id){
             if(id>=30&&id<=34){ShowHub(id-30);return;}
-            if(id==35){book.ReadAll();Invalidate();return;}
+            if(id==35){book.ReadAll();UpdateTrayStatus();Invalidate();return;}
             if(id==36||id==37){ShiftRows(id==36?-rowsPerScreen:rowsPerScreen);return;}
             if(id==38){focusAt=0;focusRoot=null;ShiftRows(-items);return;}
             if(id==39&&focusAt>0){
@@ -87,7 +87,7 @@ namespace NightLab {
             else{
                 if(ix>=visibleEvents.Count)return;
                 var ev=visibleEvents[ix];
-                book.Read(ev);j=ev.Task;
+                book.Read(ev);UpdateTrayStatus();j=ev.Task;
                 if(hub==3){focusAt=ev.At;selectedRoot=ev.Task.Root;Invalidate();return;}
                 if(ev.At<Logbook.Clock-Logbook.Span&&Seat(j)<0&&ev.State!="exited"){Invalidate();return;}
                 if(ev.State=="exited"&&tracking.Exists(r=>r.Key==j.Key&&j.Turn==r.Id+"/"+r.Born)){

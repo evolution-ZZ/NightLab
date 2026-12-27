@@ -119,7 +119,7 @@ namespace NightLab {
             seen.Add(j.Key);
             Entry old;
             string state=Phase(j);
-            if(!observed.TryGetValue(j.Key,out old)||old.State!=state||j.WaitKind!=old.Task.WaitKind||
+            if(!observed.TryGetValue(j.Key,out old)||old.State!=state||j.WaitKind!=old.Task.WaitKind||j.WaitId!=old.Task.WaitId||
                 (!j.Gpt&&(j.Start!=old.Task.Start||j.Turn!=old.Task.Turn))){
                 old=Add(j,state,now,false);
                 observed[j.Key]=old;

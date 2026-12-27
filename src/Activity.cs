@@ -90,7 +90,7 @@ namespace NightLab {
             foreach(var job in pulse.Jobs) if(!job.Gpt) active[job.Key]=job;
             foreach(var job in pulse.Agents) if(!job.Gpt) active[job.Key]=job;
             foreach(var job in active.Values) {
-                job.State="running"; job.WaitKind="";
+                job.State="running"; job.WaitKind=job.WaitId="";
             }
             long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             // Overlap protects against late projections. A missing source keeps the last
@@ -191,7 +191,7 @@ namespace NightLab {
             // A tool call and its server request can report different IDs for the
             // same pending action. Keep both until either one receives a reply.
             sealed class Pending {
-                internal string Kind;
+                internal string Kind,Identity;
                 internal readonly HashSet<string> Ids=new HashSet<string>(StringComparer.Ordinal);
                 internal bool Matches(string call,string request) {
                     return Ids.Contains(call) || Ids.Contains(request);
@@ -201,12 +201,13 @@ namespace NightLab {
 
             void Request(string kind,string call,string request) {
                 if(call.Length==0 && request.Length==0) return;
-                var item=new Pending { Kind=kind };
+                var item=new Pending { Kind=kind, Identity=call.Length==0?request:call };
                 if(call.Length!=0) item.Ids.Add(call);
                 if(request.Length!=0) item.Ids.Add(request);
                 // An event containing both IDs can join two earlier observations.
                 for(int i=pending.Count-1;i>=0;i--) {
                     if(!pending[i].Matches(call,request)) continue;
+                    item.Identity=pending[i].Identity;
                     item.Ids.UnionWith(pending[i].Ids);
                     pending.RemoveAt(i);
                 }
@@ -224,7 +225,10 @@ namespace NightLab {
                 j.Context=context; j.Limit=limit;
                 if(model.Length>0) j.Model=model;
                 if(ended) return;
-                if(pending.Count!=0) { j.State="waiting"; j.WaitKind=pending[pending.Count-1].Kind; }
+                if(pending.Count!=0) {
+                    var latest=pending[pending.Count-1];
+                    j.State="waiting"; j.WaitKind=latest.Kind; j.WaitId=latest.Identity;
+                }
                 else if(activityAt>=now-30 && activityAt<=now+5) j.State=state;
             }
 

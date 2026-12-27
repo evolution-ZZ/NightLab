@@ -11,6 +11,7 @@ namespace NightLab {
         public double Active=double.NaN, Read=double.NaN, Write=double.NaN;
     }
     public sealed class Metrics {
+        internal long SampledAt=0;
         // Percent, GiB and MiB/s respectively. Never infer zero from a missing counter.
         public double Cpu=double.NaN, Gpu=double.NaN;
         public double RamUsed=double.NaN, RamTotal=double.NaN;

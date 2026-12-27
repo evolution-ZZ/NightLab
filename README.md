@@ -1,14 +1,42 @@
-# 夜航实验室 · NightLab 3.0
+# 夜航实验室 · NightLab 3.1
 
-**让机器人举手告诉你哪轮对话需要回应，再沿着时间轴看求解器什么时候停下来。**
+简体中文 · [English](README.en.md)
 
-[下载 Windows x64 便携版](https://github.com/evolution-ZZ/NightLab/releases/latest) · [交互导览](https://www.evolutionz.com.cn/nightlab.html) · [工位大图](docs/preview.png) · [35 秒演示](https://github.com/evolution-ZZ/NightLab/releases/download/v3.0.0/NightLab-demo.mp4) · [MIT](LICENSE)
+**哪轮对话在等我回应？AI 回复完了，仿真还在跑吗？** 夜航实验室是面向 Codex 和 ChatGPT 的 Windows 本地监视器。机器人举手提醒你处理待办，时间轴把对话状态、关联进程和整机负载放在一起。3.1 支持收起到系统托盘，切到其他应用后也能收到桌面通知。
+
+[从源码构建 3.1](#开发与构建) · [已发布的版本](https://github.com/evolution-ZZ/NightLab/releases/latest) · [交互导览](https://www.evolutionz.com.cn/nightlab.html) · [工位大图](docs/preview.png) · [3.0 演示视频（35 秒）](https://github.com/evolution-ZZ/NightLab/releases/download/v3.0.0/NightLab-demo.mp4) · [MIT](LICENSE)
 
 [![夜航实验室动图。雨落在城市里，紫绿流光掠过，机器人在工位上读写、执行和举手。底部并排显示两块物理盘和网络双线。](docs/nightlab.svg)](https://www.evolutionz.com.cn/nightlab.html)
 
-*动图为精简循环，使用模拟任务、进程和硬件数据。点击画面进入项目导览。*
+*本文介绍 `main` 分支的 3.1 源码，应用界面为简体中文。动图、截图和视频使用 3.0 模拟数据，展示工位与时间轴。发布包的功能以对应版本说明为准。*
 
-NightLab is a local Windows dashboard for Codex and ChatGPT. Each active conversation gets a desk. Separate docks show subagents and helper processes. Hardware graphs show CPU, GPU, memory, individual physical disks and network traffic. Follow a linked solver after the conversation ends, review events alongside 15 minutes of host metrics and check reported Codex token usage. The interface is in Simplified Chinese.
+## 快速开始
+
+需要 Windows 10/11 x64 和 .NET Framework 4.8，运行时无需管理员权限。
+
+1. 试用 3.1 的托盘和通知功能，请[从源码构建](#开发与构建)，然后运行 `bin/NightLab.exe`。使用已发布的便携版时，请在 [Releases](https://github.com/evolution-ZZ/NightLab/releases) 选择所需版本，解压对应的 `win-x64.zip` 后运行 `NightLab.exe`。
+2. 在本机 Codex 或 ChatGPT 桌面端发起任务。夜航会尝试读取可用的活动信号。没有兼容客户端时，仍可查看夜景和系统曲线。
+3. 如需跟随 ChatGPT 侧栏的转圈标记，选择右上角「… → 开启读取 GPT 侧栏」，并保持目标行在侧栏中可见。公开版每次启动时默认关闭此项。
+
+程序未做商业代码签名。若发布页提供 `SHA256SUMS.txt`，可将下载文件的 SHA-256 与同一版本的清单核对。以 3.0.0 便携包为例，运行 `Get-FileHash .\NightLab-3.0.0-win-x64.zip -Algorithm SHA256`。
+
+## 3.1 的托盘与桌面通知
+
+**最小化会收起到系统托盘，点窗口的 × 会退出程序。** 单击托盘图标或再次启动夜航即可恢复原窗口。
+
+| 操作 | 你可以做什么 |
+| --- | --- |
+| 打开主窗口的「…」菜单 | 手动收起到托盘，切换后台监控或桌面通知 |
+| 将鼠标悬停在托盘图标上 | 查看监控状态、待办和未读数量 |
+| 右键单击托盘图标 | 恢复窗口、打开通知中心、切换两项设置或退出 |
+| 单击桌面通知 | 打开夜航通知中心（`N`），查看是哪个任务需要处理 |
+
+**后台监控**和**桌面通知**默认开启，设置只在本次运行内有效。
+
+- 收起到托盘后，后台监控约每 4 秒检查任务、关联进程和系统指标，继续记录时间轴。夜航停止绘制界面，跳过全机进程枚举。若已主动启用 GPT 侧栏读取，后台也会继续读取。
+- 关闭后台监控后，收起窗口会暂停常规采样，包括侧栏读取和关联进程检查。只想安静地记录时间轴时，保留后台监控，关闭桌面通知即可。
+- 窗口失去焦点或收起时，夜航会通过 Windows 原生气泡提醒你处理输入和审批，也会提示任务完成、异常、中止、活动结束或关联进程退出。相近的通知会合并去重，首次采样不重播旧事件。
+- 气泡隐藏对话标题、进程名和 PID。Windows 通知设置或「请勿打扰」可能阻止气泡显示，仍可按 `N` 查看应用内通知。
 
 ## 对话结束了，仿真还在跑吗？
 
@@ -20,7 +48,7 @@ NightLab is a local Windows dashboard for Codex and ChatGPT. Each active convers
 2. 按 **P** 观察进程的 CPU、工作集和 I/O。夜航用 PID、创建时间和原始进程句柄识别目标。每个主任务可关联一个进程，最多保留 32 项，含已退出的记录。移除观察不会结束进程。
 3. 按 **T** 回看任务状态、首次观察到写入和进程退出的时间。进程 I/O 可包含非磁盘传输，图表记录的是整机负载。求解器是否收敛仍需查看它自己的结果。
 
-## 3.0 的六项变化
+## 工位状态和中心页面
 
 | 功能 | 用法与判断依据 |
 | --- | --- |
@@ -31,15 +59,7 @@ NightLab is a local Windows dashboard for Codex and ChatGPT. Each active convers
 | [任务时间轴](docs/timeline.png) · T | 最近 15 分钟，最多 240 条事件。点击事件，再选“仅此任务”可筛选该主任务及其子代理，曲线仍按整机统计 |
 | [Token 与上下文](docs/usage.png) · U | 分开显示线程累计量、最近一次模型调用量与窗口上限。累计量可能包含重复输入。最近调用量与上限的比值仅供参考，无法精确反映压缩后剩余上下文。GPT 缺测显示横线 |
 
-用右上角的通知按钮也可以进入这四页。滚轮或 Page Up / Page Down 翻阅记录，Esc 回到工位。历史只在内存中保留，最多留存 72 条通知。关闭后清空，启动时不重播此前的完成通知。
-
-## 快速开始
-
-1. 在 [Releases](https://github.com/evolution-ZZ/NightLab/releases/latest) 下载文件名以 `win-x64.zip` 结尾的便携包。解压后运行 `NightLab.exe`。需要 Windows 10/11 x64 和 .NET Framework 4.8，无需管理员权限。
-2. 开启一个本地 Codex 或 ChatGPT 桌面端任务。工作台会尝试读取本机可用状态。即使没有兼容的客户端，仍可以看夜景和系统曲线。
-3. **想跟随 ChatGPT 侧栏的转圈标记**，打开右上角「… → 开启读取 GPT 侧栏」。公开版默认关闭这项读取，请保持需要识别的行可见。
-
-程序未做商业代码签名。可用 `Get-FileHash .\NightLab-3.0.0-win-x64.zip -Algorithm SHA256` 与同一发布页的 `SHA256SUMS.txt` 核对。
+用右上角的通知按钮也可以进入这四页。滚轮或 Page Up / Page Down 翻阅记录，Esc 回到工位。应用内历史只保留在内存中，最多留存 72 条通知。收起窗口不会清空历史，退出程序后清空。
 
 ## 怎么读这张工作台
 
@@ -74,14 +94,14 @@ NightLab 在本机运行，不要求登录、API 密钥或额外服务。它不�
 - **Codex** 通过系统 SQLite 以只读方式查询最近一轮状态及父子关系。默认目录为 `%USERPROFILE%\.codex`，支持 `CODEX_HOME`。约每 4 秒检查一次近 10 分钟有更新的会话，长时间静默的任务可能漏报。活动读取器增量扫描本地会话文件，每轮每条最多 256 KiB，仅解析结构化的状态、请求标识和用量字段。正文、命令参数与工具输出不进入面板。最近动作超过 30 秒后回退为通用活动，待确认根据请求及返回事件判断。短暂状态可能落在两次采样之间。
 - **ChatGPT** 合并本机同步目录和桌面事件。可选的 Windows 辅助功能读取会核对侧栏标题和处理状态，不会点击或切换对话。侧栏折叠、标题重复、同步延迟或客户端格式变化都可能影响结果。侧栏连续两次停止转圈且同一行仍在时只记“活动结束”。信号丢失不会判为成功。
 - **进程与硬件** 使用本机进程名、PID、父子关系、工作集及部分程序路径判断归属。GPU 取首张受支持的 NVIDIA 显卡。物理盘活动率取 100% 减空闲率。缺少有效样本时显示横线。
-- **采样与动画分开**。系统图表约每两秒刷新，保留最近两分钟。前台绘制目标 60 帧/秒，失焦但可见时为 30 帧/秒。打开中心页时停止城市动画。最小化会暂停绘制和常规采样，仅在关联进程仍在运行时约每 6 秒检查它们。还原后曲线不会跨越缺测时段。实际帧率取决于窗口大小和负载。
+- **采样与动画分开**。窗口可见时，底部系统图表约每两秒刷新，保留约两分钟的数据。前台绘制目标为 60 帧/秒，失焦但可见时为 30 帧/秒。打开中心页时停止城市动画，收起到托盘后停止界面绘制。实际帧率取决于窗口大小和负载。
 
 <details>
 <summary><strong>对话没有入座、指标为空，怎么排查？</strong></summary>
 
 - 悬停顶部 Codex / GPT 计数，检查数据来源是否可读。GPT「未检出」表示本机没有明确活动信号，云端任务仍可能在运行。
 - 使用 ChatGPT 桌面端时，展开聊天历史并确认目标行正在转圈。公开版每次启动后需主动开启侧栏读取。新对话标题尚未同步时请稍候。
-- 启动或还原窗口后，速率需要两次有效采样。GPU 为空时请核对显卡型号与驱动支持。工作台不会自动安装驱动。
+- 启动或恢复暂停的采样后，速率需要两次有效采样。GPU 为空时请核对显卡型号与驱动支持。工作台不会自动安装驱动。
 - 讨论问题时请提供系统版本、客户端版本、复现步骤和已遮名的截图。请勿上传本机数据库、客户端日志或包含会话标题的原始截图。
 
 </details>

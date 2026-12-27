@@ -127,8 +127,10 @@ static class ActivitySpec {
         string grant=Event("event_msg","{\"type\":\"server_request_resolved\",\"request_id\":101}");
         File.AppendAllText(f,ask+approve,Utf);
         p=Pulse.Read();a.Read(p);Check(p.Jobs[0].WaitKind=="approval","Most recent pending request");
+        Check(p.Jobs[0].WaitId=="cmd","Stable notification identity");
         File.AppendAllText(f,grant,Utf);
         p=Pulse.Read();a.Read(p);Check(p.Jobs[0].State=="waiting"&&p.Jobs[0].WaitKind=="input","Approval leaves earlier input pending");
+        Check(p.Jobs[0].WaitId=="req-1","Reveal the remaining request");
         File.AppendAllText(f,grant+answer,Utf);
         p=Pulse.Read();a.Read(p);Check(p.Jobs[0].State=="running","Duplicate response and last pending reply");
         File.AppendAllText(f,ask+approve+answer,Utf);

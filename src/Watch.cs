@@ -61,8 +61,9 @@ namespace NightLab {
             WatchRow Row(string state, DateTime end, double cpu=-1, double mib=-1, double read=-1, double write=-1) {
                 return new WatchRow(Key,Title,Name,Id,Born,Since,state,end,cpu,mib,read,write);
             }
-            internal WatchRow Sample() {
+            internal WatchRow Sample(bool resetRates) {
                 if (terminal!=null) return terminal;
+                if(resetRates)previous=0;
                 long born,exit,kernel,user;
                 uint wait=WaitForSingleObject(Handle,0);
                 bool timed=GetProcessTimes(Handle,out born,out exit,out kernel,out user) && born==Born;
@@ -146,10 +147,10 @@ namespace NightLab {
                 entries.RemoveAt(i);
             }
         }
-        public List<WatchRow> Sample() {
+        public List<WatchRow> Sample(bool resetRates=false) {
             lock (gate) {
                 var rows=new List<WatchRow>(entries.Count);
-                foreach (Entry entry in entries) rows.Add(entry.Sample());
+                foreach (Entry entry in entries) rows.Add(entry.Sample(resetRates));
                 return rows;
             }
         }

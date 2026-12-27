@@ -94,7 +94,7 @@ namespace NightLab {
             gt.Tick(now+3000,null);
             Need(gt.Events.Count==0&&gt.Samples.Count==0,"time gap");
         }
-        void SuspendedChecks(){
+        void BackgroundChecks(){
             // Never show the window, start a conversation reader or poll real hardware.
             using(var image=new Bitmap(130,60))
             using(var graphics=Graphics.FromImage(image)){
@@ -104,21 +104,37 @@ namespace NightLab {
                 Need(image.GetPixel(20,25).A>0&&image.GetPixel(90,25).A>0&&image.GetPixel(50,25).A==0,
                      "missing point splits graph and preserves earlier samples");
             }
-            stats=history[0];
-            started=true;hasLiveWatch=false;RefreshTimers();
-            Need(suspended&&!sample.Enabled,"hidden with no attached processes");
-            Need(history.Count==0&&Double.IsNaN(stats.Cpu)&&samplingEpoch!=workerEpoch,"discard rates on suspend");
-            int epoch=samplingEpoch;
+            history.Clear();
+            for(int i=0;i<=40;i++)RememberMetrics(new Metrics{Cpu=25},1000+i*4);
+            Need(history.Count==31&&history[0].SampledAt==1040,"background graph capped at two minutes");
+            listen=false;started=true;hasLiveWatch=false;RefreshTimers();
+            Need(inBackground&&sample.Enabled&&sample.Interval==4000,"background without a process");
+            Need(tray==null&&desktopNotifications&&backgroundMonitoring,"preview-free defaults before Shown");
+            Need(TrayStatus().Contains("后台监控中")&&history.Count==31,"background keeps samples");
             hasLiveWatch=true;RefreshTimers();
-            Need(suspended&&sample.Enabled&&sample.Interval==6000,"hidden with solver attached");
-            Need(samplingEpoch==epoch,"repeated visibility events do not restart sampling");
+            Need(inBackground&&sample.Enabled&&sample.Interval==4000,"background with a solver");
+            using(var popup=CreateTrayMenu()){
+                popup.Items[3].PerformClick();
+                Need(MonitoringPaused&&!sample.Enabled&&TrayStatus().Contains("暂停"),"pause via tray");
+                Need(history.Count==0&&Double.IsNaN(stats.Cpu)&&samplingEpoch!=workerEpoch,"discard rates on pause");
+                int epoch=samplingEpoch;
+                RefreshTimers();
+                Need(samplingEpoch==epoch,"repeat visibility events do not restart sampling");
+                popup.Items[4].PerformClick();
+                Need(!desktopNotifications&&TrayStatus().Contains("通知已关"),"mute independently");
+                popup.Items[3].PerformClick();
+                Need(sample.Enabled&&!MonitoringPaused&&!desktopNotifications,"resume while muted");
+            }
             hasLiveWatch=false;RefreshTimers();
-            Need(!sample.Enabled,"hidden after exit");
+            Need(sample.Enabled,"keep observing conversations after solver exits");
+            sample.Stop();
         }
         [STAThread] static int Main(){
             try{
+                AlertChecks();
+                InstanceChecks();
                 using(var lab=new Lab(true))lab.Exercise();
-                using(var hidden=new Lab(false))hidden.SuspendedChecks();
+                using(var hidden=new Lab(false))hidden.BackgroundChecks();
             }
             catch(Exception ex){Console.Error.WriteLine(ex.GetType().Name+" "+ex.Message+" "+ex.StackTrace);return 1;}
             Console.WriteLine("Hub checks passed: "+passed);

@@ -9,6 +9,7 @@ namespace NightLab {
     public sealed class Job {
         public string Key, Root, Title, Agent;
         public string State="", Turn="", Model="", WaitKind="";
+        internal string WaitId="";
         public long Tokens=-1, Context=-1, Limit=-1, End=0;
         internal long Ordinal=-1; // Guard against a new turn starting between the two read-only snapshots.
         public int Depth;

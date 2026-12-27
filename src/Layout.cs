@@ -357,14 +357,19 @@ namespace NightLab {
         }
         void Trace(Graphics g,int n,int x,int y,int width,int ht,int color,int disk,float peak){
             var points=new List<PointF>(history.Count);
+            long latest=history.Count>0?history[history.Count-1].SampledAt:0;
+            long span=latest==0?0:Math.Max(10,latest-history[0].SampledAt);
             for(int i=0;i<history.Count;i++){
                 double val=Source(history[i],n,disk);
-                if(double.IsNaN(val)||double.IsInfinity(val)){
+                bool missing=double.IsNaN(val)||double.IsInfinity(val);
+                if(missing||(i>0&&history[i].SampledAt-history[i-1].SampledAt>5)){
                     TraceSegment(g,points,n,x,y,ht,color,false);
                     points.Clear();
-                    continue;
+                    if(missing)continue;
                 }
-                float xx=x+width-(history.Count-i-1)*width/(float)Math.Max(5,history.Count-1);
+                float age=span==0?(history.Count-i-1)/(float)Math.Max(5,history.Count-1):
+                    (latest-history[i].SampledAt)/(float)span;
+                float xx=x+width-age*width;
                 float yy=y+ht-1-(float)Math.Min(1.0,val/peak)*(ht-1);
                 points.Add(new PointF(xx,yy));
             }
