@@ -19,6 +19,7 @@ namespace NightLab {
         internal readonly List<Point> Samples=new List<Point>(456);
         internal readonly List<Entry> Events=new List<Entry>(), Notices=new List<Entry>();
         internal readonly List<Entry> Waiting=new List<Entry>();
+        internal readonly TaskBatch Batch=new TaskBatch();
         readonly Dictionary<string,Entry> observed=new Dictionary<string,Entry>();
         readonly Dictionary<string,Entry> watched=new Dictionary<string,Entry>();
         readonly HashSet<string> writing=new HashSet<string>();
@@ -80,6 +81,7 @@ namespace NightLab {
             if(j==null||!Finished(j))return;
             string id=j.Key+"/"+(String.IsNullOrEmpty(j.Turn)?j.Start.ToString():j.Turn);
             if(!terminals.Add(id))return;
+            Batch.Finish(j);
             order.Enqueue(id);
             if(order.Count>512)terminals.Remove(order.Dequeue());
             observed.Remove(j.Key);

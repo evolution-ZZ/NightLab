@@ -34,6 +34,7 @@ namespace NightLab {
                 desktopNotifications=!desktopNotifications;
                 ClearPendingAlerts();UpdateTrayStatus();
             });
+            AddCategoryMenu(target);
             target.Opening+=delegate{
                 monitoring.Text=backgroundMonitoring?"关闭后台监控":"开启后台监控";
                 notifications.Text=desktopNotifications?"关闭桌面通知":"开启桌面通知";
@@ -52,6 +53,7 @@ namespace NightLab {
             return popup;
         }
         void StartTray(){
+            LoadCategories();
             try{
                 trayMenu=CreateTrayMenu();
                 tray=new NotifyIcon{Icon=Icon,ContextMenuStrip=trayMenu};
@@ -70,7 +72,8 @@ namespace NightLab {
         string TrayStatus(){
             string state=MonitoringPaused?"监控已暂停":inBackground?"后台监控中":"运行中";
             return "夜航实验室 · "+state+"\n"+book.Waiting.Count+" 待办 · "+book.Unread+" 未读"+
-                   (hasLiveWatch&&!MonitoringPaused?" · 进程观察中":"")+(desktopNotifications?"":" · 通知已关");
+                   (hasLiveWatch&&!MonitoringPaused?" · 进程观察中":"")+
+                   (desktopNotifications&&categories!=AlertKind.None?"":" · 通知已关");
         }
         void UpdateTrayStatus(){
             if(tray==null||shuttingDown)return;
@@ -107,13 +110,13 @@ namespace NightLab {
             if(!shuttingDown)ShowHub(1);
         }
         void ClearPendingAlerts(){
-            if(alertsReady)desktopAlerts.Update(book,Logbook.Clock,false);
+            if(alertsReady)desktopAlerts.Update(book,Logbook.Clock,false,categories);
         }
-        void PublishAlerts(long now){
+        void PublishAlerts(long now,bool done=false){
             UpdateTrayStatus();
             if(tray==null||shuttingDown||!alertsReady)return;
             bool deliver=desktopNotifications&&!MonitoringPaused&&(inBackground||!foreground);
-            string summary=desktopAlerts.Update(book,now,deliver);
+            string summary=desktopAlerts.Update(book,now,deliver,categories,done,book.Batch.Idle);
             if(summary==null)return;
             try{tray.ShowBalloonTip(5000,"夜航实验室",summary+" 点击查看通知中心。",ToolTipIcon.Info);}
             catch(System.ComponentModel.Win32Exception){} // The inbox remains available without Explorer.

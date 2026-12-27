@@ -132,6 +132,8 @@ namespace NightLab {
         [STAThread] static int Main(){
             try{
                 AlertChecks();
+                BatchChecks();
+                CategoryChecks();
                 InstanceChecks();
                 using(var lab=new Lab(true))lab.Exercise();
                 using(var hidden=new Lab(false))hidden.BackgroundChecks();

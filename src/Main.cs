@@ -15,7 +15,7 @@ namespace NightLab {
                     Box(g,Deep,457,4,468,47);
                     TechBox(g,475,12,116,32,0x271E40,Violet);
                     TextAt(g,"模拟演示",475,28,116,14,0xDECCFF,false,true,1);
-                    TextAt(g,"3.1   /   任务与进程",608,28,207,13,Muted);
+                    TextAt(g,"3.1.1   /   任务与进程",608,28,207,13,Muted);
                 }
                 bmp.Save(path,ImageFormat.Png);
             }

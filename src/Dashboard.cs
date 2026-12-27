@@ -11,8 +11,8 @@ using System.Drawing;
 using Timer=System.Windows.Forms.Timer;
 [assembly: AssemblyTitle("夜航实验室")]
 [assembly: AssemblyDescription("Codex 与 ChatGPT 本机任务与系统监视器")]
-[assembly: AssemblyVersion("3.1.0.0")]
-[assembly: AssemblyFileVersion("3.1.0.0")]
+[assembly: AssemblyVersion("3.1.1.0")]
+[assembly: AssemblyFileVersion("3.1.1.0")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 namespace NightLab {
     sealed partial class Lab : Form {
@@ -161,6 +161,7 @@ namespace NightLab {
                     samplingEpoch++;
                     history.Clear();stats=new Metrics();loads=null;
                     ClearPendingAlerts();
+                    book.Batch.Reset();
                     alertsReady=false;
                 }
                 sample.Stop();feed.Enable(false);live=null;
@@ -189,15 +190,17 @@ namespace NightLab {
                 using(var b=new SolidBrush(C(e.Item.Selected?0x213454:Panel)))e.Graphics.FillRectangle(b,new Rectangle(Point.Empty,e.Item.Size));
             }
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){e.TextColor=C(Ink);base.OnRenderItemText(e);}
+            protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e){e.ArrowColor=C(Ink);base.OnRenderArrow(e);}
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){using(var p=new Pen(C(Edge)))e.Graphics.DrawRectangle(p,0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1);}
         }
         void Note(string label){copyNote=label;toastUntil=time.Elapsed.TotalSeconds+2.5;Invalidate();}
-        void CombineSeats(){
+        void CombineSeats(bool fresh=false){
             LiveSeats side=listen&&feed!=null&&feed.Fresh?live:null;
             pulse=LiveSeats.Combine(basePulse,side);
             long now=Logbook.Clock;
             book.Tasks(pulse,basePulse,side,now);
-            PublishAlerts(now);
+            bool done=book.Batch.Observe(pulse,fresh,hasLiveWatch||links.Count>0,now);
+            PublishAlerts(now,done);
             goodbyes.Clear();
             foreach(var e in book.Notices){
                 if(now-e.At>5)break;
@@ -275,10 +278,10 @@ namespace NightLab {
                         if(scanProcesses){loads=collected;wings=aircraft;}
                         if(procs!=null)processes=procs;
                         if(p!=null && pulse!=null && pulse.CodexOk && p.Last>pulse.Last&&!paused)echo=Now;
-                        basePulse=p;CombineSeats();
+                        basePulse=p;CombineSeats(refreshCodex);
                         // Sidebar callbacks can arrive before the first full snapshot.
                         if(!alertsReady&&(p!=null||rows!=null)){
-                            desktopAlerts.Update(book,Logbook.Clock,false);
+                            desktopAlerts.Update(book,Logbook.Clock,false,categories);
                             alertsReady=true;
                         }
                     });
@@ -298,6 +301,7 @@ namespace NightLab {
             book.Watch(rows,Logbook.Clock);
         }
         void Drop(string key){
+            if(links.ContainsKey(key))book.Batch.Reset();
             watchEpoch++;watches.Remove(key);links.Remove(key);
             tracking.RemoveAll(r=>r.Key==key);book.Forget(key,Logbook.Clock);
             hasLiveWatch=links.Count!=0;

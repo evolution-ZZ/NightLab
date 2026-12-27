@@ -1,42 +1,55 @@
-# NightLab 3.1 · 夜航实验室
+# NightLab 3.1.1 · 夜航实验室
 
 [简体中文](README.md) · English
 
-**Which chat needs my input? Is the simulation still running after the AI has replied?** NightLab is a local Windows dashboard for Codex and ChatGPT. A robot raises its hand when a conversation needs attention. A shared timeline shows when the conversation ended, when a linked process exited, and what the computer was doing at the time. In 3.1, you can minimize NightLab to the system tray and get desktop notifications while you work in another app.
+**Which chat needs my input? Is the simulation still running after the AI has replied?** NightLab is a local Windows dashboard for Codex and ChatGPT. A robot raises its hand when a conversation needs attention. A shared timeline shows when the conversation ended, when a linked process exited, and what the computer was doing at the time. You can minimize NightLab to the system tray and choose which events trigger desktop notifications.
 
-[Build 3.1 from source](#build-from-source) · [Published releases](https://github.com/evolution-ZZ/NightLab/releases/latest) · [Interactive tour](https://www.evolutionz.com.cn/nightlab.html) · [Full dashboard](docs/preview.png) · [35-second video of 3.0](https://github.com/evolution-ZZ/NightLab/releases/download/v3.0.0/NightLab-demo.mp4) · [MIT](LICENSE)
+[Build 3.1.1 from source](#build-from-source) · [Published releases](https://github.com/evolution-ZZ/NightLab/releases/latest) · [Interactive tour](https://www.evolutionz.com.cn/nightlab.html) · [Full dashboard](docs/preview.png) · [35-second video of 3.0](https://github.com/evolution-ZZ/NightLab/releases/download/v3.0.0/NightLab-demo.mp4) · [MIT](LICENSE)
 
 [![NightLab's pixel-art city at night. Robots read, type, run commands and raise their hands at individual desks. Disk and network graphs appear below.](docs/nightlab.svg)](https://www.evolutionz.com.cn/nightlab.html)
 
-*This guide covers the 3.1 source on `main`. The application interface is in Simplified Chinese. The animation, screenshots and video show version 3.0 with simulated data. Check the release notes for the features in each downloadable build.*
+*This guide covers the 3.1.1 source on `main`. The application interface is in Simplified Chinese. The animation, screenshots and video show version 3.0 with simulated data. Check the release notes for the features in each downloadable build.*
 
 ## Quick start
 
 NightLab runs on Windows 10 or 11 x64 with .NET Framework 4.8. You can run it without administrator privileges.
 
-1. To try the 3.1 tray and notification features, [build from source](#build-from-source) and run `bin/NightLab.exe`. For a portable build, choose a version on the [Releases page](https://github.com/evolution-ZZ/NightLab/releases), extract the archive ending in `win-x64.zip`, and run `NightLab.exe`.
+1. To try notification categories in 3.1.1, [build from source](#build-from-source) and run `bin/NightLab.exe`. For a portable build, choose a version on the [Releases page](https://github.com/evolution-ZZ/NightLab/releases), extract the archive ending in `win-x64.zip`, and run `NightLab.exe`.
 2. Start a task in Codex or the ChatGPT desktop app on the same computer. NightLab looks for local activity signals. The city and system graphs also work without a compatible client.
 3. To track spinning indicators in the ChatGPT sidebar, open **… → 开启读取 GPT 侧栏** (Enable GPT sidebar reading). Keep the relevant rows visible in the sidebar. The public build starts with this option off each time.
 
 NightLab is unsigned. If a release includes `SHA256SUMS.txt`, compare your download's SHA-256 hash with the entry for that file in the same release. For example, run `Get-FileHash .\NightLab-3.0.0-win-x64.zip -Algorithm SHA256` for the 3.0.0 archive.
 
-## System tray and desktop notifications in 3.1
+## System tray and desktop notifications
 
 **Minimize to keep NightLab in the system tray. Click × to quit.** Click the tray icon or launch NightLab again to restore the existing window.
 
 | Action | What it does |
 | --- | --- |
-| Open **…** in the main window | Send NightLab to the tray or toggle background monitoring and desktop notifications |
+| Open **…** in the main window | Send NightLab to the tray, toggle background monitoring and desktop notifications, or choose notification categories |
 | Hover over the tray icon | Check monitoring status and the counts of pending requests and unread notifications |
-| Right-click the tray icon | Restore the window, open the notification center, toggle either setting, or quit |
+| Right-click the tray icon | Restore the window, open the notification center, change monitoring and notification settings, or quit |
 | Click a Windows notification | Open NightLab's notification center (`N`) to see which tasks need attention |
 
-**Background monitoring** (后台监控) and **desktop notifications** (桌面通知) both start enabled. Changes last until you quit.
+The **background monitoring** (后台监控) and **desktop notifications** (桌面通知) switches both start enabled. Changes to these two switches last until you quit.
 
 - **In the tray**, NightLab checks tasks, linked processes and system metrics about every four seconds and keeps the timeline up to date. It stops drawing the window and skips scanning the full process list. If you enabled GPT sidebar reading, it stays active in the background.
 - **With background monitoring off**, minimizing pauses regular sampling, including sidebar reads and checks on linked processes. To keep recording the timeline quietly, leave monitoring on and turn off desktop notifications.
-- **When the window is unfocused or in the tray**, Windows notification balloons can alert you to input or approval requests, completed, failed or interrupted turns, the end of observed activity, and process exits. NightLab groups related alerts, suppresses duplicates and skips old events on the first sample.
+- NightLab shows Windows notification balloons for selected events **only when the window is unfocused or in the tray**. It groups related alerts, suppresses duplicates and skips old events on the first sample.
 - Balloons omit conversation titles, process names and PIDs. Windows notification settings or Do Not Disturb may suppress them. Press `N` in NightLab to check the in-app notification center.
+
+### Choose notification categories
+
+Open **…** in the main window or right-click the tray icon. Under **通知类别** (Notification categories), check individual events or select **恢复默认** (Restore defaults). These choices affect only desktop alerts. The notification center (`N`), counts and timeline follow the same rules as before.
+
+| Initial setting | Categories |
+| --- | --- |
+| On | Task failed, linked process exited, all tasks completed |
+| Off | Individual task completed, approval requested, input requested, task interrupted, GPT activity ended |
+
+**When does “All tasks completed” appear?** At least two main tasks must have run at the same time. All main tasks and subagents must explicitly report success, and all linked processes must exit. NightLab then waits for two consecutive valid samples confirming no activity. Failures, interruptions, a stopped sidebar spinner and signal loss do not count as success. A process exit alone cannot confirm that the calculation succeeded.
+
+NightLab saves only a numeric value for the selected categories in `%LOCALAPPDATA%\NightLab\notification-categories.txt`. If the file cannot be saved, changes last until you quit.
 
 ## A conversation can finish before its solver exits
 
